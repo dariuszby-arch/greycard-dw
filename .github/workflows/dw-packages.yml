@@ -64,7 +64,7 @@ jobs:
     - name: Debian 12 build dependencies
       run: |
         apt-get update
-        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 unzip xz-utils liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev
+        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 unzip xz-utils liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev file desktop-file-utils squashfs-tools
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
     - name: Prepare JPEG XL sources
       shell: bash
