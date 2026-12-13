@@ -3,7 +3,7 @@ permissions:
   contents: read
 env:
   CARGO_INCREMENTAL: 0
-  CARGO_BUILD_JOBS: 1
+  CARGO_BUILD_JOBS: '3'
   GREYCARD_RELEASE: '1'
   LCMS2_STATIC: '1'
 jobs:
@@ -29,7 +29,7 @@ jobs:
       with:
         toolchain: 1.98.0
     - name: JPEG XL native tests
-      run: cargo test --locked -p greycard-render --lib export::jxl -- --nocapture
+      run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
     - name: Build Windows
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -81,7 +81,7 @@ jobs:
       with:
         toolchain: 1.98.0
     - name: JPEG XL native tests
-      run: cargo test --locked -p greycard-render --lib export::jxl -- --nocapture
+      run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
     - name: Build for MX 23
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
