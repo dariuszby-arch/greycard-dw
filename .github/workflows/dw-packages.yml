@@ -116,6 +116,13 @@ jobs:
     branches:
     - main
     paths:
-    - dw-bootstrap/greycard-dw.patch
-    - .github/workflows/dw-packages.yml
+    - 'crates/**'
+    - 'scripts/**'
+    - 'packaging/**'
+    - 'assets/**'
+    - 'Cargo.toml'
+    - 'Cargo.lock'
+    - 'about.toml'
+    - 'dw-bootstrap/**'
+    - '.github/workflows/dw-packages.yml'
   workflow_dispatch: null
