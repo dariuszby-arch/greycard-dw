@@ -1,0 +1,305 @@
+// The RETOUCH section: the tools, the next or chosen repair's size,
+// feather and opacity, the Fill's Generate, and the repairs by name;
+// a Fill the generative remove made has Another on its row, its next
+// variation.
+
+import { Theme } from "../theme.slint";
+import { TipArea, Section, EditSlider, Steps, PanelButton, Segmented, ButtonKeys } from "../controls.slint";
+
+export component RetouchSection inherits Section {
+    in-out property <bool> retouch-enabled;
+    in-out property <bool> collapsed-retouch;
+    callback develop-changed();
+    in-out property <string> retouch-mode;
+    in-out property <float> patch-size;
+    in-out property <float> patch-feather;
+    in-out property <float> patch-opacity;
+    in-out property <[string]> patch-names;
+    in-out property <int> patch;
+    in-out property <bool> patch-varies;
+    // One per patch: its Fill did not run as asked in the last develop
+    // (1 failed, 2 its model not downloaded, 3 not on this machine),
+    // or 0; a sign in its row says so, and a press on it asks again
+    // or offers the model where that can help.
+    in property <[int]> patch-missed;
+    callback patch-retry(int);
+    // What makes a Fill: shown with the Fill in hand or a Fill chosen,
+    // the chosen one's or the next one's, and why each of Patch, Fast
+    // and Best cannot run here ("" when it can).
+    in property <bool> fill-shown;
+    in-out property <string> fill-choice;
+    in property <[string]> fill-why-not;
+    callback fill-chosen(string);
+    // Whether the Fill has strokes painted and not yet made, which
+    // Generate makes, as Enter does.
+    in property <bool> fill-painted;
+    callback fill-generate();
+    callback retouch-toggled(string);
+    callback patch-another();
+    callback patch-changed(int);
+    // The patch whose row is under the pointer, -1 for none: its
+    // outline drawn while it is.
+    in-out property <int> patch-lit: -1;
+    callback lit-changed();
+    changed patch-names => { root.patch-lit = -1; root.lit-changed(); }
+    init => { root.patch-lit = -1; }
+    callback delete-patch();
+    callback patch-edited();
+    // A slider held: a chosen Fill waits for `patch-settled`, its
+    // release, before it is made again.
+    in-out property <bool> patch-sliding;
+    callback patch-settled();
+
+    title: @tr("RETOUCH");
+    icon: @image-url("../icons/bandage.svg");
+    collapsed <=> root.collapsed-retouch;
+    switchable: true;
+    on <=> root.retouch-enabled;
+    switched => { root.develop-changed(); }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        PanelButton {
+            text: @tr("Heal");
+            icon: @image-url("../icons/bandage.svg");
+            primary: root.retouch-mode == "Heal";
+            clicked => { root.retouch-toggled("Heal"); }
+        }
+        PanelButton {
+            text: @tr("Clone");
+            icon: @image-url("../icons/stamp.svg");
+            primary: root.retouch-mode == "Clone";
+            clicked => { root.retouch-toggled("Clone"); }
+        }
+        PanelButton {
+            text: @tr("Fill");
+            icon: @image-url("../icons/sparkles.svg");
+            primary: root.retouch-mode == "Fill";
+            clicked => { root.retouch-toggled("Fill"); }
+        }
+    }
+    // The sliders: the brush's with a tool in hand, a chosen Fill's
+    // with none, which is made again once its slider is let go.
+    if root.retouch-mode != "" || root.fill-shown: VerticalLayout {
+        spacing: Theme.space-2;
+        size-slider := EditSlider {
+            label: @tr("Size");
+            minimum: 0.002;
+            maximum: 0.3;
+            default: 0.02;
+            step: 0.001;
+            steps: Steps.thousandths;
+            value <=> root.patch-size;
+            scale: 100;
+            text: round(root.patch-size * 1000) / 10 + "%";
+            changed(v) => {
+                root.patch-sliding = self.moving;
+                root.patch-edited();
+            }
+            changed moving => { if (!self.moving) { root.patch-settled(); } }
+        }
+        feather-slider := EditSlider {
+            label: @tr("Feather");
+            minimum: 0;
+            maximum: 1;
+            default: 0.3;
+            step: 0.01;
+            steps: Steps.percent;
+            value <=> root.patch-feather;
+            scale: 100;
+            text: round(root.patch-feather * 100) + "%";
+            changed(v) => {
+                root.patch-sliding = self.moving;
+                root.patch-edited();
+            }
+            changed moving => { if (!self.moving) { root.patch-settled(); } }
+        }
+        opacity-slider := EditSlider {
+            label: @tr("Opacity");
+            minimum: 0;
+            maximum: 1;
+            default: 1;
+            step: 0.01;
+            steps: Steps.percent;
+            value <=> root.patch-opacity;
+            scale: 100;
+            text: round(root.patch-opacity * 100) + "%";
+            changed(v) => {
+                root.patch-sliding = self.moving;
+                root.patch-edited();
+            }
+            changed moving => { if (!self.moving) { root.patch-settled(); } }
+        }
+    }
+    if root.fill-shown: Segmented {
+        // The panel's Tab is the window's: no stop here.
+        tab-stop: false;
+        name: @tr("Fill");
+        options: ["Patch", "Fast", "Best"];
+        labels: [@tr("Patch"), @tr("Fast"), @tr("Best")];
+        tips: [@tr("From the picture around it, at once"), @tr("The remove in four steps: quicker, rougher on large areas"), @tr("The remove in full")];
+        why-not: root.fill-why-not;
+        current: root.fill-choice;
+        picks: false;
+        selected(c) => { root.fill-chosen(c); }
+    }
+    // The Fill's strokes are painted first and made here, or by Enter.
+    if root.retouch-mode == "Fill": generate-button := PanelButton {
+        // Retouch section: makes the Fill's painted strokes
+        text: @tr("Generate");
+        icon: @image-url("../icons/sparkles.svg");
+        enabled: root.fill-painted;
+        primary: root.fill-painted;
+        clicked => { root.fill-generate(); }
+    }
+    if root.patch-names.length > 0: Rectangle {
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: Theme.border;
+        VerticalLayout {
+            padding: 2px;
+            spacing: 2px;
+            for name[i] in root.patch-names: Rectangle {
+                property <bool> on: i == root.patch;
+                height: Theme.control-height;
+                border-radius: Theme.radius-sm;
+                background: on ? Theme.raised : (prow.has-hover ? Theme.hover : transparent);
+                animate background { duration: Theme.quick; }
+                // The row's buttons inside it, so the row keeps its
+                // hover over them.
+                prow := TouchArea {
+                    // To a screen reader a button, named by the patch,
+                    // chosen or not.
+                    accessible-role: button;
+                    accessible-label: name;
+                    // Its key, for automation, and its bin's: the
+                    // patch's place in the list.
+                    accessible-id: i;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: on;
+                    accessible-action-default => { root.patch-changed(i); }
+                    mouse-cursor: MouseCursor.pointer;
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            root.patch-lit = i;
+                        } else if (root.patch-lit == i) {
+                            root.patch-lit = -1;
+                        }
+                        root.lit-changed();
+                    }
+                    clicked => { root.patch-changed(i); }
+                    HorizontalLayout {
+                        padding-left: Theme.space-2;
+                        padding-right: Theme.space-1;
+                        spacing: Theme.space-2;
+                        Text {
+                            // Said by the row, which it names.
+                            accessible-role: none;
+                            text: name;
+                            color: on ? Theme.text : Theme.text-secondary;
+                            font-size: Theme.font-xs;
+                            font-weight: on ? Theme.weight-medium : Theme.weight-regular;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        // A Fill that did not run shows the picture as
+                        // it was under it, which only this sign says: a
+                        // press asks again, or offers its model. Lucide's
+                        // triangle alert, drawn, as the mask row's is.
+                        if root.patch-missed[i] == 1 || root.patch-missed[i] == 2: retry-sign := Rectangle {
+                            property <string> words: root.patch-missed[i] == 1
+                                ? @tr("This fill could not be made. Click to try again.")
+                                : @tr("This fill waits for its model. Click to fetch it.");
+                            width: Theme.control-height - 4px;
+                            border-radius: Theme.radius-sm;
+                            border-width: retry-focus.has-focus ? 2px : 0;
+                            border-color: Theme.focus-ring;
+                            background: retry-hit.has-hover ? Theme.hover : transparent;
+                            accessible-role: button;
+                            accessible-label: self.words;
+                            accessible-id: i;
+                            accessible-action-default => { root.patch-retry(i); }
+                            Path {
+                                width: Theme.icon;
+                                height: Theme.icon;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: "M 21.73 18 l -8 -14 a 2 2 0 0 0 -3.48 0 l -8 14 A 2 2 0 0 0 4 21 h 16 a 2 2 0 0 0 1.73 -3 Z M 12 9 v 4 M 12 17 h 0.01";
+                                stroke: Theme.warn-red;
+                                stroke-width: 1.5px;
+                                stroke-line-cap: round;
+                                stroke-line-join: round;
+                            }
+                            retry-focus := FocusScope {
+                                key-pressed(e) => {
+                                    if (e.text == " " || e.text == Key.Return) {
+                                        root.patch-retry(i);
+                                        return accept;
+                                    }
+                                    return ButtonKeys.pass(e) ? accept : reject;
+                                }
+                            }
+                            retry-hit := TipArea {
+                                words: parent.words;
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.patch-retry(i); }
+                            }
+                        }
+                        // One that cannot run on this machine: the sign
+                        // alone, nothing to press.
+                        if root.patch-missed[i] == 3: here-sign := Rectangle {
+                            width: Theme.control-height - 4px;
+                            accessible-role: text;
+                            accessible-label: @tr("This fill cannot be made on this machine.");
+                            accessible-id: i;
+                            Path {
+                                width: Theme.icon;
+                                height: Theme.icon;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: "M 21.73 18 l -8 -14 a 2 2 0 0 0 -3.48 0 l -8 14 A 2 2 0 0 0 4 21 h 16 a 2 2 0 0 0 1.73 -3 Z M 12 9 v 4 M 12 17 h 0.01";
+                                stroke: Theme.warn-red;
+                                stroke-width: 1.5px;
+                                stroke-line-cap: round;
+                                stroke-line-join: round;
+                            }
+                            TipArea {
+                                words: @tr("This fill cannot be made on this machine.");
+                            }
+                        }
+                        if on && root.patch-varies: PanelButton {
+                            // Fill: another variation of the fill
+                            text: @tr("Another");
+                            height: Theme.control-height - 4px;
+                            y: 2px;
+                            clicked => { root.patch-another(); }
+                        }
+                        if on: patch-bin := Rectangle {
+                            width: Theme.control-height - 4px;
+                            accessible-role: button;
+                            accessible-label: @tr("Remove {}", name);
+                            accessible-id: i;
+                            accessible-action-default => { root.delete-patch(); }
+                            Image {
+                                source: @image-url("../icons/trash-2.svg");
+                                colorize: pbin.has-hover ? Theme.text : Theme.text-secondary;
+                                width: Theme.icon;
+                                height: Theme.icon;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            pbin := TipArea {
+                                words: @tr("Remove");
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.delete-patch(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

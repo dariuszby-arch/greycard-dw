@@ -1,0 +1,373 @@
+// Design tokens: the palette, the type and spacing scales, the radii.
+// Everything in the panels reads from here and nowhere else.
+//
+// The surfaces and the text come in three palettes, one family each,
+// stepped the same way: Charcoal (the default), Grey, and Light, by
+// `name`. Contrast on Charcoal's panel surface (#1e1e1e): text 12:1,
+// text-secondary 6.8:1, text-muted 3.6:1 (labels of disabled controls
+// only), accent 7:1. Grey keeps text-muted at 3.5:1 on its surface;
+// Light, whose hover and pressed step darker rather than lighter as
+// a light window's do, keeps it at 3.9:1, and darkens red, yellow,
+// green, and the accent where they are words, and the selection's
+// fill and the focus ring, which would not show there. The
+// accent's fills are the one blue in all three, and the picture's
+// surround is the viewport's own setting, not the theme's.
+//
+// Lambda is Charcoal's surfaces and text under an orange accent,
+// 6.4:1 on its surface, with ink over the orange at 7.3:1. A chosen
+// row is the orange at a quarter, 1.25:1 from a hovered one, with text
+// 9.2:1 on it, text-secondary 4.6:1, and the accent's marks 4.2:1. Its
+// yellow words step lighter, 1.6:1 from the orange where Charcoal's
+// would be 1.3:1. A slider or a switch at rest fills in
+// text-secondary, 4.6:1 on the track and on a switch that is off.
+
+struct Tones {
+    canvas: color,
+    base: color,
+    surface: color,
+    raised: color,
+    hover: color,
+    hover-veil: color,
+    pressed: color,
+    border: color,
+    border-strong: color,
+    sheet: color,
+    text: color,
+    text-secondary: color,
+    text-muted: color,
+    text-strong: color,
+    accent: color,
+    accent-hover: color,
+    accent-pressed: color,
+    accent-muted: color,
+    accent-dark: color,
+    accent-dark-muted: color,
+    selection-ring: color,
+    fill: color,
+    accent-text: color,
+    selection: color,
+    focus-ring: color,
+    warn-red: color,
+    warn-yellow: color,
+    ok-green: color,
+    scrollbar-thumb: color,
+    scrollbar-thumb-hover: color,
+    scrollbar-track: color,
+    scrollbar-track-rest: color,
+}
+
+// The scroll bars, every one of them at once: whether a bar fades at
+// rest or stays drawn with its track, and how thick its thumb is, at
+// rest and widened under the pointer. Set from the Settings sheet's
+// Scroll bars and Scroll bar size rows.
+export global ScrollBars {
+    /// "Fade" or "Stay"; any other reads as Fade.
+    in-out property <string> mode: "Fade";
+    /// "Thin", "Medium", or "Wide"; any other reads as Thin.
+    in-out property <string> size: "Thin";
+    out property <bool> stay: mode == "Stay";
+    out property <length> rest: size == "Wide" ? 6px : size == "Medium" ? 4px : 2px;
+    out property <length> lit: size == "Wide" ? 14px : size == "Medium" ? 10px : 6px;
+    /// The band the bar takes its presses in: the widened thumb, 4 px
+    /// in from the outer edge, and as much again inside it.
+    out property <length> band: lit + 8px;
+}
+
+// The develop panel's label column: the room a row's label has before
+// its slider's track or its control, one width down the whole panel so
+// the tracks line up. `least` at a 320 px panel and under; as the panel
+// widens the column takes the extra first, up to `most`, and only then
+// do the tracks grow. The panel's default, 334 px, is the width where
+// no English slider label is cut. `most` holds the panel's
+// longest slider labels, English and French, at the panel's type. A
+// switch on the column (`Toggle`'s `column`) has its label wrapped to
+// it, as some of those run longer. The window sets `panel-width` as the panel's width changes. The sheets keep a
+// column of their own (the export sheet's as wide as its labels). The
+// Masks tab's sections share one column of at least `masks-least`, its
+// longest English label's ("Output sharpen", a mask's Detail), so its
+// tracks line up down the tab at any panel width; the window sets
+// `masks` while that tab shows.
+export global LabelColumn {
+    in-out property <length> panel-width: 334px;
+    in-out property <bool> masks: false;
+    out property <length> least: 68px;
+    out property <length> most: 116px;
+    out property <length> masks-least: 100px;
+    out property <length> width: max(
+        masks ? masks-least : 0px,
+        clamp(least + panel-width - 320px, least, most));
+}
+
+// How many of a list's names a menu shows. Slint's menus (1.19)
+// neither scroll nor stop at the window's edge, and femtovg draws a
+// menu's shadow into a texture the whole menu's size: a menu of
+// hundreds of names asked the device for a texture taller than its
+// limit, and the window ended. A menu fed from a list shows as many
+// as the window's height holds beside the menu's own rows, so its
+// shadow's texture is no taller than the window, whose own surface the
+// device already holds under that limit. The window sets
+// `window-height` as it changes.
+export global MenuFit {
+    in-out property <length> window-height: 800px;
+    /// A row of the style's menus, fluent's; a separator (9 px) is
+    /// counted as one.
+    out property <length> row: 32px;
+    /// The names a menu shows beside `others` rows of its own: two
+    /// rows' room kept for the frame's margins and its shadow, and one
+    /// name at the least.
+    public pure function rows(others: int) -> int {
+        return max(1, floor(root.window-height / root.row) - 2 - others);
+    }
+}
+
+export global Theme {
+    /// The palette by name: "Charcoal", "Grey", "Light", or "Lambda";
+    /// any other reads as Charcoal. Set from the Settings sheet's Theme
+    /// row.
+    in-out property <string> name: "Charcoal";
+    out property <bool> light: name == "Light";
+
+    property <Tones> charcoal: {
+        canvas: #0f0f0f, base: #171717, surface: #1e1e1e, raised: #262626,
+        hover: #2e2e2e, hover-veil: #ffffff0d, pressed: #353535,
+        border: #303030, border-strong: #3d3d3d, sheet: #232323,
+        text: #ececec, text-secondary: #a9a9a9, text-muted: #737373,
+        text-strong: #ffffff,
+        accent: #6ea8ff, accent-hover: #8dbbff, accent-pressed: #5b95ec,
+        accent-muted: #6ea8ff40, accent-dark: #174a96,
+        accent-dark-muted: #174a9666, selection-ring: #6ea8ff99,
+        fill: #6ea8ff, accent-text: #6ea8ff,
+        selection: #6ea8ff26, focus-ring: #6ea8ff99,
+        warn-red: #e0645c, warn-yellow: #dcb63c, ok-green: #55b46e,
+        scrollbar-thumb: #a0a0a0, scrollbar-thumb-hover: #c4c4c4,
+        scrollbar-track: #2c2c2c, scrollbar-track-rest: #2c2c2c,
+    };
+    property <Tones> grey: {
+        canvas: #2a2a2a, base: #333333, surface: #3b3b3b, raised: #444444,
+        hover: #4c4c4c, hover-veil: #ffffff10, pressed: #555555,
+        border: #4e4e4e, border-strong: #5c5c5c, sheet: #404040,
+        text: #f2f2f2, text-secondary: #c2c2c2, text-muted: #909090,
+        text-strong: #ffffff,
+        accent: #6ea8ff, accent-hover: #8dbbff, accent-pressed: #5b95ec,
+        accent-muted: #6ea8ff40, accent-dark: #174a96,
+        accent-dark-muted: #174a9666, selection-ring: #6ea8ff99,
+        fill: #6ea8ff, accent-text: #6ea8ff,
+        selection: #6ea8ff26, focus-ring: #6ea8ff99,
+        warn-red: #e0645c, warn-yellow: #dcb63c, ok-green: #55b46e,
+        scrollbar-thumb: #b0b0b0, scrollbar-thumb-hover: #d4d4d4,
+        scrollbar-track: #474747, scrollbar-track-rest: #474747,
+    };
+    property <Tones> light-palette: {
+        canvas: #b0b0b0, base: #c4c4c4, surface: #d4d4d4, raised: #e2e2e2,
+        hover: #c8c8c8, hover-veil: #00000010, pressed: #bcbcbc,
+        border: #bababa, border-strong: #a4a4a4, sheet: #cbcbcb,
+        text: #161616, text-secondary: #444444, text-muted: #666666,
+        text-strong: #000000,
+        accent: #6ea8ff, accent-hover: #8dbbff, accent-pressed: #5b95ec,
+        accent-muted: #6ea8ff40, accent-dark: #174a96,
+        accent-dark-muted: #174a9666, selection-ring: #6ea8ff99,
+        fill: #6ea8ff, accent-text: #174a96,
+        selection: #1f5fbf38, focus-ring: #174a96,
+        warn-red: #a12a22, warn-yellow: #6e5600, ok-green: #1f6531,
+        scrollbar-thumb: #666666, scrollbar-thumb-hover: #484848,
+        scrollbar-track: #bdbdbd, scrollbar-track-rest: #bababa,
+    };
+    // Charcoal's surfaces and text, and its red and green words, with
+    // an orange accent, the chosen row tinted with it, a lighter yellow
+    // to stand apart from it, and grey for a fill at rest.
+    property <Tones> lambda: {
+        canvas: #0f0f0f, base: #171717, surface: #1e1e1e, raised: #262626,
+        hover: #2e2e2e, hover-veil: #ffffff0d, pressed: #353535,
+        border: #303030, border-strong: #3d3d3d, sheet: #232323,
+        text: #ececec, text-secondary: #a9a9a9, text-muted: #737373,
+        text-strong: #ffffff,
+        accent: #fb7e14, accent-hover: #fc9a48, accent-pressed: #e86b01,
+        accent-muted: #fb7e1440, accent-dark: #853800,
+        accent-dark-muted: #85380066, selection-ring: #fb7e1499,
+        fill: #a9a9a9, accent-text: #fb7e14,
+        selection: #fb7e1440, focus-ring: #fb7e1499,
+        warn-red: #e0645c, warn-yellow: #eac94a, ok-green: #55b46e,
+        scrollbar-thumb: #a0a0a0, scrollbar-thumb-hover: #c4c4c4,
+        scrollbar-track: #2c2c2c, scrollbar-track-rest: #2c2c2c,
+    };
+    property <Tones> now: name == "Light" ? light-palette
+        : name == "Grey" ? grey
+        : name == "Lambda" ? lambda
+        : charcoal;
+
+    // Surfaces, back to front.
+    out property <color> canvas: now.canvas;
+    out property <color> base: now.base;
+    out property <color> surface: now.surface;
+    out property <color> raised: now.raised;
+    out property <color> hover: now.hover;
+    // `hover`, as a veil rather than a flat fill: over the plain
+    // plate it composites to about the `hover` grey, but over a
+    // labeled cell's tinted plate it lets the tint show through,
+    // where `hover` itself (opaque) would hide it. Grid cells only.
+    out property <color> hover-veil: now.hover-veil;
+    out property <color> pressed: now.pressed;
+    out property <color> border: now.border;
+    out property <color> border-strong: now.border-strong;
+    // The grid's sheet, behind the thumbnails: a grey between the
+    // panels and a control, so the contact sheet reads as part of the
+    // window rather than a hole in it, and still quiet enough that a
+    // frame is judged against a neutral. A cell's hover and its
+    // selection still step from it.
+    out property <color> sheet: now.sheet;
+
+    // Text.
+    out property <color> text: now.text;
+    out property <color> text-secondary: now.text-secondary;
+    out property <color> text-muted: now.text-muted;
+    // A step past `text`: a slider's handle held down.
+    out property <color> text-strong: now.text-strong;
+    // Words, and a bar's track, on a dark plate over the picture (the
+    // status, a thumbnail's badges, and the viewport's edge arrows):
+    // the plate is the same in every theme, so they are too.
+    out property <color> over-text: #ececec;
+    out property <color> over-text-secondary: #a9a9a9;
+    // A warning on such a plate: a thumbnail's mark for a picture
+    // that could not be made.
+    out property <color> over-warning: #dcb63c;
+    out property <color> over-track: #3d3d3d;
+    // Such a plate where what is behind it is light (a white canvas),
+    // denser so the same words keep their contrast; and the dark ring
+    // round a light swatch chosen.
+    out property <color> over-plate-dense: #000000cc;
+    // Charcoal's muted words and marks, on grounds the same in every
+    // theme (the histogram's; the lightbox's canvas when it is black or
+    // white, 4:1 and 4.7:1), and the clipping marks' ink.
+    out property <color> dark-muted: #737373;
+    out property <color> scope-ink: #0f0f0f;
+    // Focus peaking's paint over the picture, the same in every
+    // theme: a lime green, apart from the clipping paint's blue and
+    // red, light enough to read on a dark picture and saturated
+    // enough to read on a pale one, and greener than any foliage.
+    out property <color> peaking: #3cff28;
+
+    // Accent.
+    out property <color> accent: now.accent;
+    out property <color> accent-hover: now.accent-hover;
+    out property <color> accent-pressed: now.accent-pressed;
+    out property <color> accent-muted: now.accent-muted;
+    // A slider's fill and a switch that is on, at rest: the accent, or
+    // Lambda's grey (text-secondary), which turns the orange under the
+    // pointer, a press, or the focus.
+    out property <color> fill: now.fill;
+    // The ring of a frame in the strip's set and not current: the
+    // accent at 60%, a full ring the eye finds over a dark picture or
+    // a bright one, and still a step below the current frame's
+    // (`accent-text`, the accent itself on the dark themes and
+    // Light's darker blue there, and a pixel wider).
+    out property <color> selection-ring: now.selection-ring;
+    // The accent on a ground light in every theme (the lightbox on a
+    // white canvas), where the accent itself is lost: Light's darker
+    // blue, 8.6:1 on white, or Lambda's burnt orange, 8.2:1, and its
+    // muted ring.
+    out property <color> accent-dark: now.accent-dark;
+    out property <color> accent-dark-muted: now.accent-dark-muted;
+    // A chosen row's fill and the keyboard's focus: the accent on the
+    // dark themes, a darker blue on Light, where it would not show.
+    out property <color> selection: now.selection;
+    out property <color> focus-ring: now.focus-ring;
+    // The accent as words, darker on Light where the blue itself
+    // would not read.
+    out property <color> accent-text: now.accent-text;
+    // Ink over an accent fill (a primary button's words, a tick),
+    // and a switch's knob: the same in every theme.
+    out property <color> on-accent: #101010;
+    out property <color> knob: #ffffff;
+    // Marks drawn on the picture (the compare view's frame, a face
+    // guessed, a mask's center, the level and guide lines): the blue in
+    // every theme, as a warm accent would sink into a warm picture.
+    out property <color> overlay: #6ea8ff;
+
+    // The color labels a frame can carry, in the browser's badges.
+    // Lightroom's five names, at this panel's lightness: saturated
+    // enough to tell apart over a thumbnail, dim enough that a shelf
+    // of them is not a fairground. Red is also the reject flag's. The
+    // same in every theme: they are swatches, on thumbnails and on the
+    // dark plates over them.
+    out property <color> label-red: #e0645c;
+    out property <color> label-yellow: #dcb63c;
+    out property <color> label-green: #55b46e;
+    // Red, yellow, and green as words (a warning, a missing file, a
+    // match): the labels' colors on the dark themes, darker on Light
+    // to read on its surfaces.
+    out property <color> warn-red: now.warn-red;
+    out property <color> warn-yellow: now.warn-yellow;
+    out property <color> ok-green: now.ok-green;
+    out property <color> label-blue: #5b9ce6;
+    out property <color> label-purple: #a179dd;
+
+    // How far a labeled grid cell's plate tints toward its color
+    // label: a quarter of the way, so five labels are tellable apart
+    // without the grid becoming a quilt. The selection's and the
+    // hover's ground go over the tint, not through a stronger mix of
+    // it, so a chosen or hovered labeled tile still carries the same
+    // cue an unlabeled one does.
+    out property <float> plate-tint-mix: 0.25;
+
+    /// The color label's color (1 to 5), or transparent for none.
+    public pure function label-color(label: int) -> color {
+        return label == 1 ? self.label-red
+            : label == 2 ? self.label-yellow
+            : label == 3 ? self.label-green
+            : label == 4 ? self.label-blue
+            : label == 5 ? self.label-purple
+            : transparent;
+    }
+
+    /// A cell's plate, its `base` color tinted toward a color label
+    /// (0 leaves `base` as it was).
+    public pure function plate-tint(base: color, label: int) -> color {
+        // `Color.mix`'s factor is its first color's own weight, so
+        // the label's share (`plate-tint-mix`) is one minus it: `base`
+        // keeps the rest.
+        return label == 0 ? base : base.mix(self.label-color(label), 1.0 - self.plate-tint-mix);
+    }
+
+    // Type scale.
+    out property <length> font-xs: 11px;
+    out property <length> font-sm: 12px;
+    out property <length> font-md: 13px;
+    out property <length> font-lg: 15px;
+    out property <length> font-xl: 18px;
+    out property <int> weight-regular: 400;
+    out property <int> weight-medium: 500;
+    out property <int> weight-semibold: 600;
+
+    // Spacing scale.
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 24px;
+    out property <length> space-6: 32px;
+
+    // Radii and control sizes.
+    out property <length> radius-sm: 4px;
+    out property <length> radius-md: 6px;
+    out property <length> radius-lg: 10px;
+    out property <length> control-height: 28px;
+    out property <length> icon: 16px;
+    out property <duration> quick: 80ms;
+    // The scroll bar's band over a list's right edge, whether or not
+    // the thumb itself is showing, as wide as `ScrollBars` makes it. A
+    // list row with a trailing control (a bin, say) gives it this
+    // much clearance so the band never sits over that control's hit
+    // area.
+    out property <length> scrollbar-band: ScrollBars.band;
+    // The bar's colors: its thumb, solid and grey enough to read on
+    // the panels, on the grid's sheet, and on a bright picture (on
+    // Charcoal 6.4:1 on its surface, 6.0:1 on the sheet, and 2.6:1 on
+    // white; Grey 5.2:1 and 4.8:1; Light 3.9:1 and 3.5:1), lighter
+    // when it widens under the pointer (darker on Light, to read on
+    // its sheet), and the track shown then; and the track's quieter
+    // grey for a bar that stays at rest.
+    out property <color> scrollbar-thumb: now.scrollbar-thumb;
+    out property <color> scrollbar-thumb-hover: now.scrollbar-thumb-hover;
+    out property <color> scrollbar-track: now.scrollbar-track;
+    out property <color> scrollbar-track-rest: now.scrollbar-track-rest;
+}

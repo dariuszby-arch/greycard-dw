@@ -1,0 +1,470 @@
+# Settings
+
+The Settings sheet holds the choices that belong to your computer
+rather than to a picture, in seven categories down its left side:
+Interface, Library, Editing, Export, Models, Keys, and About. Click
+one, or press the up and down arrows or Ctrl+Tab, to show it; Tab goes
+on into its rows. Each category is a few groups, each under a heading
+in capitals. The sheet opens at the category you left it at. It also
+lists the lasting choices you make elsewhere: the canvas, the monitor and
+soft proof profiles, and the export's format and color space. A
+change in either place shows in both. This chapter lists each choice
+in the order the sheet shows it, then where greycard keeps its files.
+
+Open it with **Settings...** at the bottom of the left panel, or press
+**Ctrl+,**. Close it with **Done**, Esc or a click outside. A number
+you typed is taken when you press Enter or close the sheet; anything
+but a whole number puts the field back as it was.
+
+## Interface
+
+### Scale
+
+How large greycard draws its type and controls, as a percentage of
+the scaling your system already applies: 100 (the default) is the
+size your system's own display scaling gives, 150 is half again as
+large, and 75 is smaller. Type a whole number from 50 to 300; it is
+taken on Enter or when the sheet closes, and anything else puts the
+field back.
+
+The change applies the next time greycard starts, and the sheet says
+so until then. The whole window scales, panels, sheets, and menus alike;
+a picture at 1:1 still shows one pixel of the image on one pixel of the
+screen. With the `SLINT_SCALE_FACTOR` environment variable set,
+greycard draws at that factor instead, and the sheet says so. A
+capture taken with `--snapshot` or `--screenshot` is drawn at the
+system's scale whatever the setting, so it looks the same on every
+machine; set `SLINT_SCALE_FACTOR` for one at another size.
+
+### Theme
+
+The window's panels and text in **Charcoal** (default), a mid
+**Grey**, or **Light**, changed at once; the blue accent is the same
+in all three. **Lambda** is Charcoal with an orange accent and grey for
+a slider or a switch at rest; the marks drawn on the picture stay
+blue. The picture's
+surround keeps its own **Canvas** setting, so the theme never changes
+what a picture is judged against.
+
+### Scroll bars
+
+**Fade** (default) draws a list's or a panel's bar as a thin thumb
+and lets the grid's and the filmstrip's fade away a moment after you
+stop scrolling. **Stay** keeps every bar drawn, its track too, so a
+panel that holds more below always shows it. Either way a bar widens
+under the pointer.
+
+### Scroll bar size
+
+How thick every scroll bar is: **Thin** (default), **Medium**, or
+**Wide**, changed at once. A wider bar is easier to see and to grab;
+the filmstrip grows a few pixels taller to keep its bar off the
+frames.
+
+### Language
+
+The window's language: **System** (default) follows your system's, or
+pick **English** or a translation, each shown in its own name, such
+as **Français**. An unknown saved language falls back to the system's language.
+The change takes effect the next time greycard starts. When the list
+has Japanese, Chinese, or Korean, Linux needs Noto Sans CJK to show
+them, from your distribution's package for it (`noto-fonts-cjk` on
+Arch, `fonts-noto-cjk` on Debian and Ubuntu,
+`google-noto-sans-cjk-fonts` on Fedora); without it their text shows
+as boxes.
+
+### Workspace
+
+#### Canvas
+
+The surround behind the picture, **Black**, **Dark grey**, **Mid
+grey**, **Light grey**, or **White**: the same choice as the swatches
+beside **Canvas** in the Develop tab's **MONITOR** section.
+
+#### Show actual pixels at 200% and above
+
+Off by default: past 100% the picture is magnified smoothly. On, each
+pixel shows as a crisp block at whole zooms (200%, 300%, 400%), as an
+export writes it. See [Develop](develop.md).
+
+#### One section open at a time
+
+Off by default. On, opening a section of the develop panel folds every
+other section of its tab, so the one you are working in has the room.
+The Develop, Crop, Masks, Retouch, and Cull tabs each fold their own,
+but a section on both Develop and Masks (Light, Color, Curves, Mixer,
+Grading, Tint, and Detail) is folded or open on both at once. The left
+pane's sections are not touched. Turning it on folds nothing until the
+next section opens. A section you open by its title is scrolled into
+view as the others fold: all of it if it fits, else from its title.
+
+#### Hide panel arrows until hovered
+
+Off by default. Each panel has a small arrow on the edge of the
+picture that puts it away or brings it back. On, the arrows are hidden
+until the pointer is over them, whether their panels are showing or
+put away, as all three are after **Tab**. Move the pointer to the
+middle of an edge to find its arrow; **F6**, **F7**, **F8**, and
+**Tab** work as before.
+
+#### Reset section order
+
+Puts the sections of every tab and of the left pane back in their first
+order, after you have dragged them around. It can be pressed once
+something has moved.
+
+### Color management
+
+#### Monitor
+
+The monitor's color profile, the same choice as the **MONITOR**
+section's, with a chosen file's path and **Choose...** under the row
+when it is **File**.
+
+#### Soft proof
+
+The profile and, on the row under it, the intent, **Perceptual** or
+**Relative**, the soft proof shows the picture through: the same
+choices as the **SOFT PROOF** section's, which still turns the proof
+on and off.
+
+## Library
+
+### Start in
+
+Where greycard opens when you start it without naming a folder.
+
+| Choice | Opens |
+|---|---|
+| **Last folder** (default) | The folder of the frame you last had open |
+| **Chosen folder** | The folder you pick in the chooser it opens, shown under the row |
+
+Click **Chosen folder** again to pick another. If that folder is gone,
+say on a drive that is unplugged, or empty, greycard opens the last
+folder instead. A chosen folder that holds only folders opens as it
+does from the folder tree when it is a root or under one: its folders
+as tiles, or everything under it with **With subfolders** on. Under no
+root, the last folder opens.
+
+**Start view**, the row under it, picks the view: **Loupe** (default),
+one frame, or **Library**, the grid. A file you open greycard with
+opens in the Loupe whatever this says.
+
+### Show the filter bar
+
+On by default. Turn it off and the filter bar leaves the grid's header
+and the Cull tab, and the grid takes its room. A filter you set stays
+on, so the grid may show fewer frames than the folder holds; turn the
+bar back on to see or clear it. **Sort** moves to the grid's top row
+while the bar is off.
+
+### Cell size
+
+The grid's cell, in pixels, from 96 to 512; 176 by default. Type a
+size and press Enter, or close the sheet. The grid header's **Tile
+size** slider, **Ctrl+wheel**, **+**, and **−** change it too, and the
+row shows where they left it. On a window too narrow for two frames
+across at this size, the grid lays them out smaller and its header
+shows that size; the row keeps the one you set.
+
+### Resize with the wheel
+
+On by default. Turn it off and **Ctrl+wheel** scrolls the grid and the
+lightbox as the wheel alone does, never resizing them. **+** and **−**
+still resize.
+
+### Sidecars
+
+#### Edits go
+
+Where a frame's edit file (its `.gcd`) is written.
+
+| Choice | Where |
+|---|---|
+| **Beside the raw** (default) | `IMG_0001.CR3.gcd` next to `IMG_0001.CR3` |
+| **Hidden folder** | a hidden `.greycard` folder inside the shoot's folder |
+
+Both travel with the shoot when you copy the folder. greycard reads an
+edit from either place, so changing this loses nothing. An edit file
+saved by a newer greycard may not open in an older one (see
+[Where your edits live](library.md#where-your-edits-live)).
+
+Changing it moves nothing by itself. Each frame's edit moves to the
+new place the next time it is saved, so a folder tidies itself as you
+work through it.
+
+#### Move the open frames' sidecars
+
+Shown when frames are open. The sheet says how many of their edit
+files are in the other place. Click the button, then **Move 12
+sidecars** to confirm, and they all move at once.
+
+#### Write XMP sidecars
+
+Off by default. Turn it on to share ratings, labels and keywords with
+Lightroom or darktable: greycard then also writes a standard `.xmp`
+beside each raw. An `.xmp` that is already there is read either way.
+
+Picks and rejects have no XMP field, so they stay in the `.gcd`.
+
+### RAW+JPEG
+
+#### JPEG beside a raw
+
+**One frame** (default): the camera's JPEG beside its raw
+(`IMG_0001.JPG` beside `IMG_0001.CR3`) goes with the raw as one frame,
+marked **+JPEG**. **Separate frames**: each JPEG is a frame of its own,
+with its own rating and its own sidecar, and moving or deleting the raw
+leaves it where it is. The open folder changes at once. See
+[A raw and its camera JPEG](library.md#a-raw-and-its-camera-jpeg).
+
+### Thumbnails
+
+A line each for the thumbnails and for the local previews says how
+many are kept, their size against the limit, and the percentage, such
+as "312 · 2.5 MB of 300 MB · 1%", with a bar under it that fills as
+the limit nears. With the cache off, or while it is still counted, one
+line says so instead.
+
+| Item | Default | What it does |
+|---|---|---|
+| **Clear** | | Empties the cache, the pictures of edited frames included. Each folder's thumbnails are made again when it next opens, and an edited frame's in the background. |
+| **Keep up to** | 300 MB | Room for the grid's and filmstrip's thumbnails, about thirty thousand frames at one size. When full, the ones used longest ago go. 0 turns the cache off. |
+| **Previews up to** | 8192 MB | Room for local previews of the frames in your library, about 0.5 MB a frame. They let you cull a shoot on a drive that is unplugged or on a slow network. 0 keeps none. |
+
+A folder you open again fills in at once from the cache, even after you
+move or rename it.
+
+### Network folders
+
+#### Rescan network folders
+
+On by default, with **Rescan every** at 10 minutes. A library folder
+on a network share can't be watched for changes, so greycard looks it
+over this often instead. Turn the switch off, or type 0 minutes, and a
+share is looked over only when greycard starts. Folders on your own
+drives are watched and need no rescan.
+
+## Editing
+
+### New edits
+
+What a frame starts with before you have touched it.
+
+#### Lens corrections on new edits
+
+On by default: whether a raw's new edit starts with the **LENS**
+section on. Changing it reaches every raw you have not edited, the
+open folder's too; a raw with an edit keeps its own. See
+[Lens](develop.md#lens).
+
+#### Crop
+
+The aspect a frame's crop opens at when the frame has no crop of its
+own: as you press **Crop**, **Draw**, **Level**, **Verticals** or
+**Horizontals** on the Crop tab, or move to another frame while you
+crop.
+
+| Choice | The crop opens at |
+|---|---|
+| **Original** (default) | The frame's own shape, so dragging a corner keeps it |
+| **Last used** | The aspect you last picked from the **Aspect** list, on any frame, this session or an earlier one |
+| **Free** | Any shape |
+
+Opening the crop changes nothing in the frame's edit until you drag,
+draw or pick an aspect, with one exception: under **Last used** at a
+ratio, pressing **Crop** crops the frame to it at once. A frame you
+move to while cropping is not cropped until you touch its crop. A
+frame you have already cropped keeps its crop and its aspect. See
+[Cropping](crop-and-retouch.md#cropping).
+
+#### Retouch
+
+What makes a new Fill, **Patch**, **Fast**, or **Best**: the same
+choice as the buttons above the Retouch tab's list. See
+[Fill and its model](crop-and-retouch.md#fill-and-its-model).
+
+### Presets
+
+Says whether any of the develop presets that come with greycard are
+missing from your list. **Restore** puts back the ones you removed.
+
+## Export
+
+### Defaults
+
+#### Format
+
+The format an export is written in, the same choice as the Export
+sheet's **Format** row.
+
+#### Color
+
+The color space an export is written in, the same choice as the Export
+sheet's **Color** row.
+
+### Edit in
+
+The apps the frame menu's **Edit in** opens a frame in, one a row by
+name, in the order you added them. **Add...** picks another; **×**
+takes one off. See
+[Edit in another app](export.md#edit-in-another-app).
+
+### Metadata
+
+**Author** and **Copyright**.
+
+Your name and your copyright notice, written into every export: EXIF
+Artist and Copyright, and the XMP's `dc:creator` and `dc:rights`.
+Separate several authors with `;`. Taken on Enter or as the sheet
+closes; the next export carries them. Empty is none, and the camera's
+own stand. **Metadata: None** writes neither. See [From the command
+line](export.md#from-the-command-line).
+
+## Models
+
+**Folder** shows where the models are kept: the cache folder by
+default (see
+[Where greycard keeps its files](#where-greycard-keeps-its-files)),
+which is on the system drive. The models take several GB, so on a
+small system drive pick another with **Choose...**; **Use default**
+goes back to the cache folder. If the old folder holds models,
+greycard asks **Move the models there?** **Move** copies each model's
+files, checks them, and only once all of them are there deletes the
+old copies. A model file the new folder already has at the same size
+is kept, one of another size is replaced, and the two small records
+greycard keeps beside the models are merged. Nothing else in either folder is touched. If any file fails to
+copy, nothing is deleted and the models stay where they were. On
+Windows an old copy still in use cannot be deleted: it stays in the
+old folder, to delete by hand once greycard is closed.
+**Leave them** uses the new folder and leaves the old one as it is.
+The change takes effect at once, and the command line uses the same
+folder. Neither button works while a download or a move runs. A
+folder that is the current one under another path, or inside it, or
+holding it, is not taken.
+
+greycard leaves a small `.greycard-models` file in a folder you
+choose. If the chosen folder cannot be found, say on a drive that is
+unplugged, the line says **Cannot find** it and every model shows as
+not downloaded until it is back. greycard never makes the folder
+itself, and never falls back to the cache folder.
+
+Every model greycard knows, under what it is for (**MASKS**,
+**REMOVE**, **DENOISE**), with its license, its size, and where it
+stands: in the store, downloading, or skipped, with why. **Download all**
+downloads every model this computer can run that is not in the store
+yet, one at a time; the button shows how much that is. Without a GPU
+with WebGPU, or on a card too small or without 16-bit floats, the
+generative remove is skipped; of the Subject model's two copies, only
+the one this computer uses comes. Where the AI features are off until
+ONNX Runtime for the CPU is downloaded, Download all takes it first.
+If one download fails, its line says why and the rest go on. Each
+model's full license is written beside it in the store. A download
+cannot be stopped once it has started. On a Mac, Download all also
+prepares Core ML for Sky and the denoiser, so their first use is as
+quick as the next, and brings the Depth model's Core ML file.
+
+## Keys
+
+Every key you can move, under the heading of its group: click an
+action's key, then press the new one. See
+[Keys](../user-guide.md#keys).
+
+## About
+
+Under **UPDATES** the version you are running, **Support greycard**,
+and the check for a newer one, then the folders greycard keeps its
+files in (see
+[Where greycard keeps its files](#where-greycard-keeps-its-files)).
+
+### Updates
+
+#### Check for a new version at launch
+
+On by default. At most once a day, greycard asks GitHub whether a newer
+release is out, sending only its version number. If there is one, a
+button in the left pane says so and opens the release page. Nothing is
+downloaded or installed.
+
+Turn the switch off to stop the check. **Check now** checks at once,
+whether the switch is on or off.
+
+#### Support greycard
+
+Beside the version, **Support greycard** opens greycard's Ko-fi page
+in your browser, where you can leave a tip.
+
+## Not on this sheet
+
+Some choices live where you use them, and are remembered from one
+session to the next:
+
+- **With subfolders**, in the left pane's folder tree
+  ([Library](library.md))
+- the Export sheet's other choices and export presets, and the folder
+  exports go to ([Exporting](export.md))
+- how many frames go across the lightbox
+  ([Culling](culling.md#the-lightbox))
+- the Loupe's mode, Cull or Develop, and Cull's **Picture** switch
+  ([Culling mode](culling.md#culling-mode))
+- the grid's sort order, for each kind of view
+  ([Sort order](library.md#sort-order))
+
+## Where greycard keeps its files
+
+Your edits are beside your raws (see [Edits go](#edits-go)). Everything
+else is in these folders. Deleting a cache folder costs only time:
+greycard makes it again, and downloads models again when needed.
+
+| What | Linux | macOS | Windows |
+|---|---|---|---|
+| Settings, export presets, the export queue | `~/.config/greycard` | `~/Library/Application Support/greycard` | `%APPDATA%\greycard` |
+| Develop presets | `~/.config/greycard/presets` | `~/Library/Application Support/greycard/presets` | `%APPDATA%\greycard\presets` |
+| Library index and its list of folders | `~/.local/share/greycard` | `~/Library/Application Support/greycard` | `%LOCALAPPDATA%\greycard` |
+| Collections | `~/.local/share/greycard/collections` | `~/Library/Application Support/greycard/collections` | `%LOCALAPPDATA%\greycard\collections` |
+| Looks (fitted ones in `fitted`) | `~/.local/share/greycard/looks` | `~/Library/Application Support/greycard/looks` | `%APPDATA%\greycard\looks` |
+| Camera profiles (`.dcp`) | `~/.local/share/greycard/profiles` | `~/Library/Application Support/greycard/profiles` | `%APPDATA%\greycard\profiles` |
+| Thumbnails and local previews (cache) | `~/.cache/greycard/thumbs` | `~/Library/Caches/greycard/thumbs` | `%LOCALAPPDATA%\greycard\thumbs` |
+| Downloaded models (cache, or the folder chosen under [Models](#models)) | `~/.cache/greycard/models` | `~/Library/Caches/greycard/models` | `%LOCALAPPDATA%\greycard\models` |
+| Saved masks and denoiser results (cache) | `~/.cache/greycard/masks`, `~/.cache/greycard/denoise` | `~/Library/Caches/greycard/masks`, `.../denoise` | `%LOCALAPPDATA%\greycard\masks`, `...\denoise` |
+| Lens database (cache) | `~/.cache/greycard/lensfun` | `~/Library/Caches/greycard/lensfun` | `%LOCALAPPDATA%\greycard\lensfun` |
+| Logs | `~/.local/state/greycard` | `~/Library/Logs/greycard` | `%LOCALAPPDATA%\greycard\logs` |
+
+The settings file is `settings.json`, the export queue
+`export-queue.json` and the library index `library.sqlite`. The
+current log is `greycard-ui.log`, and the three runs before are kept as
+`greycard-ui-1.log` (the latest), `greycard-ui-2.log`, and
+`greycard-ui-3.log`.
+
+The window opens as it was closed: its size, whether it was
+maximized, and its place, unless its monitor is gone or the place is
+off the screens (Wayland lets an app ask for no place, so there only
+the size and the maximize). Closed in full screen, it opens in full
+screen, and leaving it returns to the window it was before. The
+settings file keeps it, on this machine alone.
+
+A settings file that will not parse, a hand edit with a typo say, is
+moved aside as `settings.json.bad` and the run starts on the defaults.
+A fresh file holding the defaults reappears at the first write, the
+launch's update check included.
+
+The library index is kept out of the cache, because rebuilding a large
+library takes a long time.
+
+On Linux, and on any system where they are set, the standard
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and
+`XDG_STATE_HOME` variables move these folders.
+
+`GREYCARD_MODELS_CPU=1` runs the learned models on the CPU alone,
+without the generative remove; the picture itself keeps the GPU. Set
+it when starting greycard, for a GPU too slow for the masks and the
+denoiser.
+
+`GREYCARD_SHADER_VARIANTS=off` draws the picture through one general
+shader rather than the quicker ones built for each kind of edit. Set
+it to tell whether those are behind a freeze or a crash on your
+graphics driver.
+
+On Linux under Wayland, `WGPU_BACKEND=gl` in the environment is set
+aside for the run, since the window cannot start on it there, and the
+log says so. Other values, and other systems, are left alone.

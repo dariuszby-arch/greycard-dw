@@ -1,0 +1,1014 @@
+// The color sections: white balance, color, the mixer, black and
+// white, the grading wheels and the tint.
+
+import { Theme } from "../theme.slint";
+import { Section, EditSlider, Steps, Toggle, PanelButton, Segmented, CurveEditor, Swatches } from "../controls.slint";
+import { WheelPoint, WheelGuide } from "../structs.slint";
+
+// The mixer's eight bands, red round to magenta, in words: what a
+// screen reader says for each swatch of the mixer and the black and
+// white, which show only their colors.
+global BandWords {
+    out property <[string]> names: [@tr("Red"), @tr("Orange"), @tr("Yellow"), @tr("Green"), @tr("Aqua"), @tr("Blue"), @tr("Purple"), @tr("Magenta")];
+}
+
+export component WhiteBalanceSection inherits Section {
+    in-out property <bool> as-shot;
+    in-out property <bool> collapsed-wb;
+    in-out property <string> picking;
+    callback pick-started(string);
+    // Temperature and tint read off the whole picture.
+    callback wb-auto();
+    // A preset from Auto's menu, by its key: the sliders set to the
+    // light it names, As shot off, one step.
+    callback wb-preset(string);
+    in-out property <bool> presets-shown;
+    // The presets' menu about to open: the window's keys take the
+    // focus first, as Fit's menu does, so the click that closes it is
+    // no click, and a pick leaves the keys with them, not with Auto.
+    callback menu-opening();
+    in-out property <float> temperature;
+    in-out property <float> tint;
+    in property <bool> raw-input;
+    // A picture that is not a raw: its white balance is an offset from
+    // its own white, so the global's sliders read as a mask's offset
+    // does, over the span that reaches the panel's lights from that
+    // white; a mask's keeps the whole span and has no Follow global.
+    in property <bool> picture: false;
+    in property <float> mired-min: -450;
+    in property <float> mired-max: 450;
+    in property <float> tint-min: -0.1;
+    in property <float> tint-max: 0.1;
+    // A mask's own: no As shot and no Auto, its switch on the
+    // section's title, Follow global where As shot would be, its
+    // sliders live while it is on.
+    in property <bool> local: false;
+    // A monochrome sensor's frame: no white tints it, so the section
+    // rests whole, as one another has taken over does, and the edit
+    // keeps whatever white it holds.
+    in property <bool> monochrome: false;
+    // Whether the sliders move the picture. The global's always do:
+    // under As shot they show the camera's white, and moving either
+    // turns As shot off and keeps the white where the pointer left it.
+    property <bool> live: !root.monochrome && (root.local ? root.on : true);
+    callback develop-changed();
+    // As shot switched: on, the sliders go back to the camera's white.
+    callback as-shot-toggled();
+    // A double-click on Temperature or Tint ("temperature", "tint"):
+    // that slider alone back to the camera's value, or on a mask's to
+    // the global's white, or with Follow global on to no offset.
+    callback wb-slider-reset(string);
+    // A mask's: the sliders an offset from the global's white, which
+    // the light under the mask then moves with, rather than a light:
+    // the temperature in mired, the tint in Duv.
+    in-out property <bool> relative: false;
+    callback relative-toggled();
+    property <bool> offset: root.local ? root.relative : root.picture;
+    // The offsets as shown, a small negative rounded to zero shown
+    // as zero rather than as minus zero.
+    property <float> shown-mired: round(root.temperature) == 0 ? 0 : round(root.temperature);
+    property <float> shown-tint: round(root.tint * 1000) == 0 ? 0 : round(root.tint * 1000) / 1000;
+
+    title: @tr("WHITE BALANCE");
+    icon: @image-url("../icons/thermometer.svg");
+    collapsed <=> root.collapsed-wb;
+    superseded: root.monochrome;
+    if !root.local: as-shot-toggle := Toggle {
+        label: @tr("As shot");
+        switch-at-end: true;
+        enabled: !root.monochrome;
+        checked <=> root.as-shot;
+        toggled => { root.as-shot-toggled(); }
+    }
+    if root.local && !root.picture: follow-global-toggle := Toggle {
+        // White balance in a mask: take the picture's own
+        label: @tr("Follow global");
+        switch-at-end: true;
+        enabled: root.live;
+        checked <=> root.relative;
+        toggled => { root.relative-toggled(); }
+    }
+    // The tracks show what the picture becomes: a
+    // higher temperature renders warmer, a positive
+    // tint (a green white point) renders magenta.
+    temperature-slider := EditSlider {
+        label: @tr("Temperature");
+        enabled: root.live;
+        tinted: true;
+        tint: @linear-gradient(90deg, #4d86e8 0%, #cfd6dc 50%, #f0b24a 100%);
+        // As an offset, mired toward the higher kelvin, past the
+        // range's whole span either way (500 less 83), so any light
+        // in it is an offset from any global in it.
+        minimum: !root.offset ? 2000 : root.local ? -450 : root.mired-min;
+        maximum: !root.offset ? 12000 : root.local ? 450 : root.mired-max;
+        default: root.offset ? 0 : 5500;
+        step: root.offset ? 1 : 50;
+        steps: root.offset ? Steps.mired : Steps.kelvin;
+        value <=> root.temperature;
+        text: root.offset
+            ? (root.shown-mired >= 0 ? "+" : "") + root.shown-mired + " mired"
+            : round(root.temperature) + " K";
+        changed(v) => {
+            if (!root.local) { root.as-shot = false; }
+            root.develop-changed();
+        }
+        owner-resets: true;
+        reset => { root.wb-slider-reset("temperature"); }
+    }
+    tint-slider := EditSlider {
+        label: @tr("Tint");
+        enabled: root.live;
+        tinted: true;
+        tint: @linear-gradient(90deg, #5fbf5f 0%, #cfd6dc 50%, #d65fd6 100%);
+        minimum: !root.offset ? -0.05 : root.local ? -0.1 : root.tint-min;
+        maximum: !root.offset ? 0.05 : root.local ? 0.1 : root.tint-max;
+        default: 0;
+        step: 0.001;
+        steps: Steps.thousandths;
+        value <=> root.tint;
+        text: !root.offset ? "" + round(root.tint * 1000) / 1000
+            : root.shown-tint == 0 ? "+0.000"
+            : (root.shown-tint > 0 ? "+" : "") + root.shown-tint;
+        changed(v) => {
+            if (!root.local) { root.as-shot = false; }
+            root.develop-changed();
+        }
+        owner-resets: true;
+        reset => { root.wb-slider-reset("tint"); }
+    }
+    HorizontalLayout {
+        padding-top: Theme.space-1;
+        spacing: Theme.space-2;
+        alignment: end;
+        // Auto, and on a raw the presets in a menu off its chevron, as
+        // the footer's Fit carries its zooms: no row and no width taken
+        // from the sliders. A preset only sets the two sliders, so the
+        // section shows none as chosen. A picture has no camera white
+        // for a preset's light to be read against, and a mask's white
+        // is an offset: neither has the menu.
+        if !root.local: auto-button := PanelButton {
+            text: @tr("Auto");
+            enabled: !root.monochrome;
+            has-menu: !root.picture;
+            clicked => { root.wb-auto(); }
+            menu(x, y) => {
+                root.menu-opening();
+                presets.show({ x: x, y: y });
+            }
+            // Raised from Rust, for a snapshot of the menu open.
+            property <bool> want: root.presets-shown;
+            changed want => {
+                if (self.want) {
+                    root.presets-shown = false;
+                    if (self.has-menu && self.enabled) {
+                        root.menu-opening();
+                        presets.show({ x: self.width - self.chevron-w, y: self.height });
+                    }
+                }
+            }
+            presets := ContextMenuArea {
+                width: 0px;
+                height: 0px;
+                enabled: false;
+                // The names are the Rust table's keys
+                // (`panel::color::WHITE_PRESETS`), in its order. Each
+                // has a Lucide icon beside it (the tube is ours, in
+                // Lucide's style), drawn in a fixed mid grey: Slint's
+                // menu does not tint an entry's icon, and on macOS and
+                // Windows the menu is the platform's own, light or dark
+                // as the system is rather than as our theme is, so one
+                // grey reads on both. The menu's icons are 12 px, so
+                // each is cut to its strokes' reach and drawn a quarter
+                // heavier, to stand as the panel's 16 px ones do.
+                Menu {
+                    MenuItem {
+                        // White balance preset: sunlight
+                        title: @tr("Daylight");
+                        icon: @image-url("../icons/menu/sun.svg");
+                        activated => { root.wb-preset("Daylight"); }
+                    }
+                    MenuItem {
+                        // White balance preset: an overcast sky
+                        title: @tr("Cloudy");
+                        icon: @image-url("../icons/menu/cloud.svg");
+                        activated => { root.wb-preset("Cloudy"); }
+                    }
+                    MenuItem {
+                        // White balance preset: in the shade on a sunny day
+                        title: @tr("Shade");
+                        icon: @image-url("../icons/menu/tree-deciduous.svg");
+                        activated => { root.wb-preset("Shade"); }
+                    }
+                    MenuItem {
+                        // White balance preset: incandescent light bulbs
+                        title: @tr("Tungsten");
+                        icon: @image-url("../icons/menu/lightbulb.svg");
+                        activated => { root.wb-preset("Tungsten"); }
+                    }
+                    MenuItem {
+                        // White balance preset: fluorescent tubes
+                        title: @tr("Fluorescent");
+                        icon: @image-url("../icons/menu/fluorescent-tube.svg");
+                        activated => { root.wb-preset("Fluorescent"); }
+                    }
+                    MenuItem {
+                        // White balance preset: a camera's flash
+                        title: @tr("Flash");
+                        icon: @image-url("../icons/menu/zap.svg");
+                        activated => { root.wb-preset("Flash"); }
+                    }
+                }
+            }
+        }
+        neutral-button := PanelButton {
+            // White balance: the dropper's button, click something neutral
+            text: @tr("Neutral");
+            icon: @image-url("../icons/pipette.svg");
+            enabled: !root.monochrome;
+            // On a mask the patch is made neutral under the mask, and
+            // the mask's white is switched on to do it.
+            primary: root.picking == "White";
+            clicked => { root.pick-started("White"); }
+        }
+    }
+}
+
+export component ColorSection inherits Section {
+    in-out property <bool> color-enabled;
+    in-out property <float> saturation;
+    in-out property <float> vibrance;
+    in-out property <bool> collapsed-color;
+    in-out property <string> target-name;
+    in property <[color]> band-colors;
+    in property <color> dull;
+    // The track under the global saturation and vibrance sliders: the
+    // hue circle swept along it, grey at the left and the bands' own
+    // colors at the right, so the dull way and the vivid way read at
+    // a glance.
+    property <brush> spectrum: @linear-gradient(90deg,
+        root.dull 0%,
+        root.band-colors[1].mix(root.dull, 0.125) 12.5%,
+        root.band-colors[2].mix(root.dull, 0.25) 25%,
+        root.band-colors[3].mix(root.dull, 0.375) 37.5%,
+        root.band-colors[4].mix(root.dull, 0.5) 50%,
+        root.band-colors[5].mix(root.dull, 0.625) 62.5%,
+        root.band-colors[6].mix(root.dull, 0.75) 75%,
+        root.band-colors[7].mix(root.dull, 0.875) 87.5%,
+        root.band-colors[0] 100%);
+    callback view-changed();
+
+    title: @tr("COLOR");
+    owner: root.target-name;
+    icon: @image-url("../icons/palette.svg");
+    collapsed <=> root.collapsed-color;
+    switchable: true;
+    on <=> root.color-enabled;
+    switched => { root.view-changed(); }
+    vibrance-slider := EditSlider {
+        label: @tr("Vibrance");
+        enabled: root.color-enabled;
+        tinted: true;
+        tint: root.spectrum;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.vibrance;
+        scale: 100;
+        text: (root.vibrance >= 0 ? "+" : "") + round(root.vibrance * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    saturation-slider := EditSlider {
+        label: @tr("Saturation");
+        enabled: root.color-enabled;
+        tinted: true;
+        tint: root.spectrum;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.saturation;
+        scale: 100;
+        text: (root.saturation >= 0 ? "+" : "") + round(root.saturation * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+}
+
+export component MixerSection inherits Section {
+    in-out property <bool> collapsed-mixer;
+    in-out property <string> picking;
+    callback pick-started(string);
+    in-out property <string> target-name;
+    in property <[color]> band-colors;
+    in-out property <bool> mixer-enabled;
+    in-out property <int> mixer-band;
+    in-out property <float> mixer-hue;
+    in-out property <float> mixer-saturation;
+    in-out property <float> mixer-luminance;
+    callback mixer-band-changed();
+    callback mixer-changed();
+    callback mixer-reset();
+    in-out property <bool> bw-enabled;
+    in-out property <int> target;
+    // The color mixer does not act under a mono conversion
+    // (`Edit::acting_mixer`), so the picture's own mixer is shown
+    // off and dead while this is on. A mask's mixer is its own.
+    property <bool> mixer-superseded: root.bw-enabled && root.target == 0;
+    property <bool> mixer-acts: root.mixer-enabled && !root.mixer-superseded;
+    callback view-changed();
+
+    title: @tr("COLOR MIXER");
+    owner: root.target-name;
+    icon: @image-url("../icons/palette.svg");
+    collapsed <=> root.collapsed-mixer;
+    switchable: true;
+    on <=> root.mixer-enabled;
+    // The picture's mixer does not act under
+    // a mono conversion, so the black and
+    // white takes the section over while it
+    // is on. What the switch and the sliders
+    // say is kept, and comes back as it was.
+    superseded: root.mixer-superseded;
+    switched => { root.view-changed(); }
+    Swatches {
+        name: @tr("Color");
+        names: BandWords.names;
+        colors: root.band-colors;
+        enabled: root.mixer-acts;
+        current <=> root.mixer-band;
+        selected(i) => { root.mixer-band-changed(); }
+    }
+    Rectangle { height: Theme.space-2; }
+    hue-slider := EditSlider {
+        label: @tr("Hue");
+        enabled: root.mixer-acts;
+        // Which way each way goes: the band's
+        // own color in the middle, its
+        // neighbors at the ends.
+        tinted: true;
+        tint: @linear-gradient(90deg,
+            root.band-colors[root.mixer-band == 0 ? 7 : root.mixer-band - 1],
+            root.band-colors[root.mixer-band],
+            root.band-colors[root.mixer-band == 7 ? 0 : root.mixer-band + 1]);
+        minimum: -30;
+        maximum: 30;
+        default: 0;
+        step: 1;
+        steps: Steps.hue-shift;
+        value <=> root.mixer-hue;
+        text: (root.mixer-hue >= 0 ? "+" : "") + round(root.mixer-hue) + "°";
+        changed(v) => { root.mixer-changed(); }
+    }
+    saturation-slider := EditSlider {
+        label: @tr("Saturation");
+        enabled: root.mixer-acts;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.02;
+        steps: Steps.percent;
+        value <=> root.mixer-saturation;
+        scale: 100;
+        text: (root.mixer-saturation >= 0 ? "+" : "") + round(root.mixer-saturation * 100) + "%";
+        changed(v) => { root.mixer-changed(); }
+    }
+    luminance-slider := EditSlider {
+        label: @tr("Luminance");
+        enabled: root.mixer-acts;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.05;
+        steps: Steps.percent;
+        value <=> root.mixer-luminance;
+        text: (root.mixer-luminance >= 0 ? "+" : "") + round(root.mixer-luminance * 100) / 100 + " EV";
+        changed(v) => { root.mixer-changed(); }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        alignment: end;
+        PanelButton {
+            text: @tr("picker" => "Pick");
+            icon: @image-url("../icons/pipette.svg");
+            enabled: root.mixer-acts;
+            primary: root.picking == "Mixer";
+            clicked => { root.pick-started("Mixer"); }
+        }
+        PanelButton {
+            text: @tr("Reset");
+            icon: @image-url("../icons/rotate-ccw.svg");
+            // Dead while the black and white
+            // has the section: a section
+            // drawn as not acting must not
+            // clear the settings it is
+            // holding on to, nor write a
+            // history entry for doing it.
+            enabled: !root.mixer-superseded;
+            clicked => { root.mixer-reset(); }
+        }
+    }
+}
+
+export component BlackWhiteSection inherits Section {
+    in-out property <bool> collapsed-bw;
+    in property <[color]> band-colors;
+    in property <color> dull;
+    in-out property <bool> bw-enabled;
+    in-out property <int> bw-band;
+    in-out property <float> bw-weight;
+    in-out property <float> bw-strength;
+    // The strength in hundredths, so its reading can carry two
+    // decimals: a multiplier that jumped between "1x" and "1.05x"
+    // would move the column it sits in.
+    property <float> bw-strength-cents: round(root.bw-strength * 100);
+    // The stops the chosen band's weight actually applies: the
+    // strength scales the whole set, so the weight alone is only
+    // the reading at 1.00x (`BlackWhite::stops`).
+    property <float> bw-applied: root.bw-weight * root.bw-strength;
+    in-out property <string> bw-filter;
+    callback bw-band-changed();
+    callback bw-changed();
+    callback bw-filter-changed();
+    callback bw-reset();
+    callback view-changed();
+
+    title: @tr("BLACK & WHITE");
+    icon: @image-url("../icons/contrast.svg");
+    collapsed <=> root.collapsed-bw;
+    switchable: true;
+    on <=> root.bw-enabled;
+    switched => { root.view-changed(); }
+    // Not gated on the switch: picking a
+    // filter is a choice of conversion, so it
+    // turns the section on rather than
+    // needing the switch thrown first.
+    Segmented {
+        // The panel's Tab is the window's: no stop here.
+        tab-stop: false;
+        // Spoken by a screen reader: the black and white's row of
+        // color filters
+        name: @tr("Filter");
+        options: ["None", "Red", "Orange", "Yellow", "Green", "Blue"];
+        // Black & white: the color filters, None for no filter
+        labels: [@tr("None"), @tr("Red"), @tr("Orange"), @tr("Yellow"), @tr("Green"), @tr("Blue")];
+        current <=> root.bw-filter;
+        selected(v) => { root.bw-filter-changed(); }
+    }
+    Rectangle { height: Theme.space-2; }
+    Swatches {
+        name: @tr("Color");
+        names: BandWords.names;
+        colors: root.band-colors;
+        enabled: root.bw-enabled;
+        current <=> root.bw-band;
+        selected(i) => { root.bw-band-changed(); }
+    }
+    Rectangle { height: Theme.space-2; }
+    weight-slider := EditSlider {
+        // Black & white: the filter's slider
+        label: @tr("Weight");
+        enabled: root.bw-enabled;
+        // Dark at the left, the band's own
+        // color at the right: which way the
+        // band's grey goes.
+        tinted: true;
+        tint: @linear-gradient(90deg, #1a1a1a, root.dull, root.band-colors[root.bw-band]);
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.05;
+        steps: Steps.weight;
+        value <=> root.bw-weight;
+        // The reading is the weight times the strength, so a
+        // number typed over it goes back through the strength.
+        scale: root.bw-strength;
+        // What the band's grey actually
+        // moves by, the strength in it: at
+        // 3.00x a weight of -1 is -3 EV, and
+        // a reading of -1 EV there would be
+        // a lie about the picture.
+        text: (root.bw-applied >= 0 ? "+" : "") + round(root.bw-applied * 100) / 100 + " EV";
+        changed(v) => { root.bw-changed(); }
+    }
+    // One scalar over the whole set, so a
+    // filter keeps its shape and only its
+    // depth changes: the row still says Red.
+    strength-slider := EditSlider {
+        label: @tr("Strength");
+        enabled: root.bw-enabled;
+        minimum: 0;
+        // `bw::STRENGTH_MAX`, which
+        // `read_edit` clamps to.
+        maximum: 3;
+        default: 1;
+        step: 0.05;
+        steps: Steps.twentieths;
+        value <=> root.bw-strength;
+        text: floor(root.bw-strength-cents / 100) + "."
+            + (mod(root.bw-strength-cents, 100) < 10 ? "0" : "")
+            + mod(root.bw-strength-cents, 100) + "x";
+        changed(v) => { root.view-changed(); }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        alignment: end;
+        PanelButton {
+            text: @tr("Reset");
+            icon: @image-url("../icons/rotate-ccw.svg");
+            clicked => { root.bw-reset(); }
+        }
+    }
+}
+
+// The guide a held drag draws in its wheel (`WheelGuide`, worked out
+// in `panel::color::wheel_guide`): the held hue's line from the center
+// to the rim, or the held strength's circle. A hairline in the ink of
+// a ring round a light swatch: the wheel's picture is the same light
+// ground in every theme, so its ink is the same too. Sized to the
+// picture it lies on; `WheelMarker` sits above it so the marker reads
+// cleanly over the guide at any size. Takes no pointer and moves
+// nothing.
+component WheelGuideLines inherits Rectangle {
+    in property <WheelGuide> guide;
+    property <float> w: self.width / 1px;
+    if root.guide.kind == 1: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: root.w;
+        viewbox-height: root.w;
+        stroke: Theme.over-plate-dense;
+        stroke-width: 1px;
+        MoveTo { x: root.guide.x0 * root.w; y: root.guide.y0 * root.w; }
+        LineTo { x: root.guide.x1 * root.w; y: root.guide.y1 * root.w; }
+    }
+    if root.guide.kind == 2 && root.guide.r > 0: Rectangle {
+        // Slint draws a Rectangle's border inside its bounds, so adding
+        // 1 px centers the 1 px stroke on radius `r * parent.width`.
+        width: 2 * root.guide.r * parent.width + 1px;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.over-plate-dense;
+    }
+}
+
+// The marker dot on a hue circle: a vector circle drawn at native
+// display resolution over the wheel backdrop and its guide lines,
+// centered on `(marker.x, marker.y)` in normalized 0..1 coordinates
+// (y down). Proportions match the former raster dot: inner white
+// radius `width / 32`, and round it a dark rim `width / 64` wide in
+// whole device pixels, two at the least, so no renderer thins it to a
+// hairline. The rim is a dark disc with the white over it, not a
+// border round a white fill: under a switched-off section's dimming a
+// border blends with the fill beneath it and fades into the wheel.
+// Switched off, the white dims and the rim stays, as the dimmed
+// bitmap's did. Takes no pointer and moves nothing.
+component WheelMarker inherits Rectangle {
+    in property <WheelPoint> marker: { x: 0.5, y: 0.5 };
+    in property <bool> enabled: true;
+    property <length> rim: max(2phx, round(self.width / 64 / 1phx) * 1phx);
+    property <length> dot-size: self.width / 16 + 2 * self.rim;
+    Rectangle {
+        width: root.dot-size;
+        height: root.dot-size;
+        x: root.marker.x * parent.width - self.width / 2;
+        y: root.marker.y * parent.height - self.height / 2;
+        border-radius: self.width / 2;
+        background: #141414;
+        Rectangle {
+            x: root.rim;
+            y: root.rim;
+            width: parent.width - 2 * root.rim;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.enabled ? #ffffff : #ffffff66;
+        }
+    }
+}
+
+// The wheel in hand, the last pressed, for a Ctrl-click on the
+// picture to pick its hue: the accent ring at double weight, grown
+// inward over the gap, within the wheel's bounds, so nothing clips
+// it and nothing in the layout moves.
+component HandRing inherits Rectangle {
+    in property <bool> on;
+    border-radius: self.width / 2;
+    border-width: 4px;
+    border-color: root.on ? Theme.accent : transparent;
+    animate border-color { duration: Theme.quick; }
+}
+
+// A grading wheel, ringed in the accent while it is the one the
+// sliders act on.
+component GradeWheel inherits Rectangle {
+    in property <image> picture;
+    in property <WheelPoint> marker: { x: 0.5, y: 0.5 };
+    in property <bool> enabled: true;
+    in property <bool> chosen;
+    in property <bool> in-hand;
+    in property <WheelGuide> guide;
+    // The press and every move, with Shift and Ctrl (⌘ on a Mac) as
+    // they stand then.
+    callback pressed(float, float, bool, bool);
+    callback moved(float, float, bool, bool);
+    // Shift and Ctrl gone down or up while its press is held.
+    callback keyed(bool, bool);
+    callback released();
+    callback double-clicked(float, float);
+    callback resized(float);
+    height: self.width;
+    accessible-role: image;
+    // The ring sits just outside the wheel's rim, a gap
+    // between, so it reads as a mark and not as the wheel's
+    // own edge.
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.chosen ? Theme.accent : transparent;
+        animate border-color { duration: Theme.quick; }
+    }
+    HandRing {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: self.width;
+        on: root.in-hand;
+    }
+    editor := CurveEditor {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        picture: root.picture;
+        enabled: root.enabled;
+        background: transparent;
+        resized(w) => { root.resized(w); }
+        pressed(x, y) => { root.pressed(x, y, self.modifiers.shift, self.modifiers.control); }
+        moved(x, y) => { root.moved(x, y, self.modifiers.shift, self.modifiers.control); }
+        keys-changed => { root.keyed(self.modifiers.shift, self.modifiers.control); }
+        released => { root.released(); }
+        double-clicked(x, y) => { root.double-clicked(x, y); }
+    }
+    WheelGuideLines {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: self.width;
+        // Only while its own press is held: a guide left over from a
+        // drag that ended some other way is never drawn.
+        guide: editor.held ? root.guide : { kind: 0 };
+    }
+    WheelMarker {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: self.width;
+        marker: root.marker;
+        enabled: root.enabled;
+    }
+}
+
+export component GradingSection inherits Section {
+    in-out property <bool> collapsed-grading;
+    in-out property <string> target-name;
+    in-out property <bool> grading-enabled;
+    in-out property <int> grade-range;
+    in-out property <float> grade-hue;
+    in-out property <float> grade-saturation;
+    in-out property <float> grade-balance;
+    in property <[image]> grade-images;
+    in property <[WheelPoint]> grade-markers;
+    in-out property <float> grade-small-px;
+    in-out property <float> grade-big-px;
+    callback wheel-resized();
+    in-out property <int> grade-big;
+    // The wheel in hand: 0 to 2 a grading wheel, 3 the tint's, -1
+    // none.
+    in property <int> wheel-hand: -1;
+    // The guide of a held drag, drawn in the wheel in hand.
+    in property <WheelGuide> wheel-guide;
+    callback grade-press(int, float, float, bool, bool);
+    callback grade-move(int, float, float, bool, bool);
+    callback grade-keys(int, bool, bool);
+    callback grade-release();
+    callback grade-double(int);
+    callback grade-chose(int);
+    callback grade-changed();
+    callback grade-reset();
+    callback view-changed();
+
+    title: @tr("COLOR GRADING");
+    owner: root.target-name;
+    icon: @image-url("../icons/palette.svg");
+    collapsed <=> root.collapsed-grading;
+    switchable: true;
+    on <=> root.grading-enabled;
+    switched => { root.view-changed(); }
+    // One wheel enlarged, for a finer hand, above the row;
+    // a wheel's name toggles it. A double click puts a
+    // wheel back to nothing. The sliders act on one wheel,
+    // the chosen one, ringed and its name in the accent: a
+    // press in a wheel chooses it and puts its point at the
+    // pointer; a click on its name chooses it and moves
+    // nothing.
+    if root.grade-big >= 0 && root.grade-big < root.grade-images.length: big-wheel := GradeWheel {
+        picture: root.grade-images[root.grade-big];
+        marker: root.grade-big < root.grade-markers.length ? root.grade-markers[root.grade-big] : { x: 0.5, y: 0.5 };
+        enabled: root.grading-enabled;
+        chosen: root.grade-range == root.grade-big;
+        in-hand: root.wheel-hand == root.grade-big;
+        guide: root.wheel-hand == root.grade-big ? root.wheel-guide : { kind: 0 };
+        // Spoken by a screen reader: the color grading wheel shown large
+        accessible-label: @tr("Enlarged wheel");
+        pressed(x, y, shift, control) => { root.grade-press(root.grade-big, x, y, shift, control); }
+        moved(x, y, shift, control) => { root.grade-move(root.grade-big, x, y, shift, control); }
+        keyed(shift, control) => { root.grade-keys(root.grade-big, shift, control); }
+        released => { root.grade-release(); }
+        double-clicked(x, y) => { root.grade-double(root.grade-big); }
+        resized(w) => {
+            if (w > 0 && abs(w - root.grade-big-px) >= 1) {
+                root.grade-big-px = w;
+                root.wheel-resized();
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        for name[i] in [@tr("Shadows"), @tr("Midtones"), @tr("Highlights")]: VerticalLayout {
+            width: (parent.width - 2 * Theme.space-2) / 3;
+            alignment: end;
+            if root.grade-big != i && i < root.grade-images.length: grade-wheel := GradeWheel {
+                // Its key, for automation: the range, 0 the shadows.
+                accessible-id: i;
+                picture: root.grade-images[i];
+                marker: i < root.grade-markers.length ? root.grade-markers[i] : { x: 0.5, y: 0.5 };
+                enabled: root.grading-enabled;
+                chosen: root.grade-range == i;
+                in-hand: root.wheel-hand == i;
+                guide: root.wheel-hand == i ? root.wheel-guide : { kind: 0 };
+                // Spoken by a screen reader: the color grading wheel for {}
+                accessible-label: @tr("{} wheel", name);
+                pressed(x, y, shift, control) => { root.grade-press(i, x, y, shift, control); }
+                moved(x, y, shift, control) => { root.grade-move(i, x, y, shift, control); }
+                keyed(shift, control) => { root.grade-keys(i, shift, control); }
+                released => { root.grade-release(); }
+                double-clicked(x, y) => { root.grade-double(i); }
+                resized(w) => {
+                    if (w > 0 && abs(w - root.grade-small-px) >= 1) {
+                        root.grade-small-px = w;
+                        root.wheel-resized();
+                    }
+                }
+            }
+            wheel-name := Rectangle {
+                height: 2 * Theme.font-xs + 8px;
+                border-radius: Theme.radius-sm;
+                background: name-area.has-hover ? Theme.hover : transparent;
+                accessible-role: button;
+                accessible-id: i;
+                // Color grading: show the {} wheel large, or small again
+                accessible-label: root.grade-big == i ? @tr("Shrink {}", name) : @tr("Enlarge {}", name);
+                accessible-action-default => { name-area.choose(); }
+                name-area := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    function choose() {
+                        root.grade-big = root.grade-big == i ? -1 : i;
+                        root.grade-chose(i);
+                    }
+                    clicked => { self.choose(); }
+                }
+                HorizontalLayout {
+                    width: parent.width;
+                    alignment: center;
+                    spacing: Theme.space-1;
+                    Text {
+                        text: name;
+                        color: root.grade-range == i ? Theme.accent-text : Theme.text-secondary;
+                        font-size: Theme.font-xs;
+                        font-weight: root.grade-range == i ? Theme.weight-medium : Theme.weight-regular;
+                        min-width: 0px;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-lines: 2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Image {
+                        source: @image-url("../icons/maximize.svg");
+                        colorize: root.grade-big == i ? Theme.accent-text : Theme.text-muted;
+                        width: 10px;
+                        height: 10px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+        }
+    }
+    Rectangle { height: Theme.space-1; }
+    hue-slider := EditSlider {
+        label: @tr("Hue");
+        enabled: root.grading-enabled;
+        minimum: 0;
+        maximum: 360;
+        default: 0;
+        step: 1;
+        steps: Steps.degrees;
+        value <=> root.grade-hue;
+        text: round(root.grade-hue) + "°";
+        changed(v) => { root.grade-changed(); }
+    }
+    strength-slider := EditSlider {
+        label: @tr("Strength");
+        enabled: root.grading-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.grade-saturation;
+        scale: 100;
+        text: round(root.grade-saturation * 100) + "%";
+        changed(v) => { root.grade-changed(); }
+    }
+    balance-slider := EditSlider {
+        label: @tr("Balance");
+        enabled: root.grading-enabled;
+        minimum: -1;
+        maximum: 1;
+        default: 0;
+        step: 0.02;
+        steps: Steps.percent;
+        value <=> root.grade-balance;
+        scale: 100;
+        text: (root.grade-balance >= 0 ? "+" : "") + round(root.grade-balance * 100);
+        changed(v) => { root.view-changed(); }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        alignment: end;
+        // Named for the tests, which find it by id.
+        own-reset := PanelButton {
+            text: @tr("Reset");
+            icon: @image-url("../icons/rotate-ccw.svg");
+            clicked => { root.grade-reset(); }
+        }
+    }
+}
+
+export component TintSection inherits Section {
+    in-out property <bool> collapsed-tint;
+    in-out property <string> target-name;
+    in-out property <bool> tint-enabled;
+    in-out property <float> tint-hue;
+    in-out property <float> tint-amount;
+    in property <color> tint-color;
+    in property <image> tint-image;
+    in property <WheelPoint> tint-marker: { x: 0.5, y: 0.5 };
+    in-out property <float> tint-ring-px;
+    callback wheel-resized();
+    in property <string> tint-hue-text;
+    callback tint-press(float, float, bool, bool);
+    callback tint-move(float, float, bool, bool);
+    callback tint-keys(bool, bool);
+    callback tint-release();
+    in property <bool> in-hand;
+    // The guide of a held drag in the ring.
+    in property <WheelGuide> guide;
+    in property <brush> hue-circle;
+    callback tint-changed();
+    callback tint-reset();
+    callback view-changed();
+
+    title: @tr("TINT");
+    owner: root.target-name;
+    icon: @image-url("../icons/palette.svg");
+    collapsed <=> root.collapsed-tint;
+    // Off, the ring, the sliders and the swatch keep the tint
+    // and dim, and the picture is as if there were none.
+    switchable: true;
+    on <=> root.tint-enabled;
+    switched => { root.view-changed(); }
+    // The hue ring: a drag sets the hue by
+    // the angle and the amount by the
+    // distance from the center, which is a
+    // finer hand on the hue than a slider
+    // 360 degrees long. A double click is
+    // off. The two sliders are the same two
+    // numbers and stay in step. Nothing is
+    // drawn until a file opens, so the ring
+    // is absent until then rather than a gap,
+    // as the wheels' row is.
+    if root.tint-image.width > 0: HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 176px;
+            height: self.width;
+            ring := CurveEditor {
+                width: 176px;
+                picture: root.tint-image;
+                enabled: root.tint-enabled;
+                background: transparent;
+                resized(w) => {
+                    if (w > 0 && abs(w - root.tint-ring-px) >= 1) {
+                        root.tint-ring-px = w;
+                        root.wheel-resized();
+                    }
+                }
+                pressed(x, y) => { root.tint-press(x, y, self.modifiers.shift, self.modifiers.control); }
+                moved(x, y) => { root.tint-move(x, y, self.modifiers.shift, self.modifiers.control); }
+                keys-changed => { root.tint-keys(self.modifiers.shift, self.modifiers.control); }
+                released => { root.tint-release(); }
+                // Off, which is what Reset is.
+                double-clicked(x, y) => { root.tint-reset(); }
+            }
+            WheelGuideLines {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: self.width;
+                guide: ring.held ? root.guide : { kind: 0 };
+            }
+            WheelMarker {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: self.width;
+                marker: root.tint-marker;
+                enabled: root.tint-enabled;
+            }
+            HandRing {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: self.width;
+                on: root.in-hand;
+            }
+        }
+    }
+    Rectangle { height: Theme.space-1; }
+    hue-slider := EditSlider {
+        label: @tr("Hue");
+        enabled: root.tint-enabled;
+        // The Oklab hue circle along the
+        // track: which color each way is,
+        // the ring's own rim unrolled.
+        tinted: true;
+        tint: root.hue-circle;
+        minimum: 0;
+        maximum: 360;
+        default: 0;
+        // A tenth of a degree to the arrow
+        // keys and the wheel: the ring is
+        // the coarse hand, this the fine one.
+        step: 0.1;
+        steps: Steps.tenth-degrees;
+        value <=> root.tint-hue;
+        text: root.tint-hue-text;
+        changed(v) => { root.tint-changed(); }
+    }
+    amount-slider := EditSlider {
+        // Tint section: the slider
+        label: @tr("Amount");
+        enabled: root.tint-enabled;
+        minimum: 0;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.tint-amount;
+        scale: 100;
+        text: round(root.tint-amount * 100) + "%";
+        changed(v) => { root.tint-changed(); }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        alignment: end;
+        // What a mid grey becomes under the
+        // tint as it is set, dimmed with the
+        // ring while the switch is off.
+        Rectangle {
+            width: Theme.control-height;
+            height: Theme.control-height;
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            background: root.tint-color;
+            opacity: root.tint-enabled ? 1 : 0.4;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PanelButton {
+            text: @tr("Reset");
+            icon: @image-url("../icons/rotate-ccw.svg");
+            clicked => { root.tint-reset(); }
+        }
+    }
+}

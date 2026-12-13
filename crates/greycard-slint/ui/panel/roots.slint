@@ -1,0 +1,506 @@
+// The library's roots in the grid's left pane: All roots first, then a
+// row a root with its file count, the one open lit, and at the foot the
+// ways to add one. A root is a folder; taking one out forgets it and
+// touches nothing on disk. A right-click on a root's row offers its
+// path, a new name for it, and taking it out.
+
+import { Theme } from "../theme.slint";
+import { FrameDrag, Section, SectionDrag } from "../controls.slint";
+import { RootChip } from "../structs.slint";
+
+// A row: what it names, how many files at its right, muted, or
+// "offline" there and the row dimmed when its drive is not there.
+export component RootRow inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> on;
+    /// Not there now: dimmed, and said in place of the count.
+    in property <bool> offline: false;
+    /// An archive: a small mark before the count.
+    in property <bool> archive: false;
+    /// The root's folder, for a screen reader and the hover text: the
+    /// name may be one the user gave it.
+    in property <string> path;
+    /// Whether a right-click (or a Mac's Control+click) asks for the
+    /// root's menu; All roots has none.
+    in property <bool> has-menu: false;
+    /// Whether dragged frames can be dropped on this row (true for real roots).
+    in property <bool> can-drop: false;
+    in property <bool> ctrl-click-menu;
+    callback clicked();
+    /// A right-click, where, in the window's pixels.
+    callback menu(length, length);
+    /// Fired after resting on this root for 500 ms during a frame drag,
+    /// so FOLDERS previews this root's subfolders.
+    callback spring-hovered(string);
+    /// Whether a menu is up: the press that closes it reaches the row
+    /// under it too, and is not a press there.
+    pure callback menu-shown() -> bool;
+    /// The hover text, the whole name when the row cuts it short, and
+    /// where it goes, in the window's pixels; an empty text takes it
+    /// down.
+    callback tip(string, length, length);
+    /// A sheet is up over the window: no hover text is put up.
+    in property <bool> quiet;
+    property <bool> tipped;
+    property <bool> sprung: false;
+    property <bool> drag-over: root.can-drop && FrameDrag.active && !root.offline
+        && root.width > 0px && root.height > 0px
+        && FrameDrag.x >= root.absolute-position.x
+        && FrameDrag.x < root.absolute-position.x + root.width
+        && FrameDrag.y >= root.absolute-position.y
+        && FrameDrag.y < root.absolute-position.y + root.height;
+    changed drag-over => {
+        if (self.drag-over) {
+            FrameDrag.target-root = root.path;
+            FrameDrag.target-name = root.text;
+        } else {
+            self.sprung = false;
+            if (FrameDrag.target-root == root.path) {
+                FrameDrag.target-root = "";
+                if (FrameDrag.target-row < 0) {
+                    FrameDrag.target-name = "";
+                }
+            }
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.drag-over && !root.sprung;
+        triggered => {
+            root.sprung = true;
+            root.spring-hovered(root.path);
+        }
+    }
+    height: Theme.control-height - 6px;
+    border-radius: Theme.radius-sm;
+    border-width: root.drag-over ? 1px : 0px;
+    border-color: Theme.accent-text;
+    background: root.drag-over ? Theme.accent.with-alpha(0.22)
+        : root.on ? Theme.selection : (ta.has-hover ? Theme.hover : transparent);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.path;
+    accessible-value: root.archive
+        // Spoken by a screen reader: a root's state; {} is its frame count
+        ? (root.offline ? @tr("archive, offline") : @tr("archive, {}", root.count))
+        // Spoken by a screen reader: a root's state
+        : (root.offline ? @tr("offline") : root.count);
+    // The one open is the list's selected item, for a screen reader
+    // as for the eye.
+    accessible-item-selectable: true;
+    accessible-item-selected: root.on;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Theme.quick; }
+
+    function untip() {
+        if (root.tipped) {
+            root.tipped = false;
+            root.tip("", 0, 0);
+        }
+    }
+
+    // The whole name, once the pointer has rested on a row that cuts
+    // it short, as the folder's name under Open folder has its path.
+    Timer {
+        interval: 600ms;
+        running: ta.has-hover && name.preferred-width > name.width && !root.tipped && !root.quiet;
+        triggered => {
+            root.tipped = true;
+            root.tip(root.text, root.absolute-position.x, root.absolute-position.y + root.height + 2px);
+        }
+    }
+    ta := TouchArea {
+        property <bool> skip;
+        mouse-cursor: MouseCursor.pointer;
+        changed has-hover => {
+            if (!self.has-hover) { root.untip(); }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.untip(); }
+            if (e.kind != PointerEventKind.down) { return; }
+            // As the grid's cells: a left press that closes the menu
+            // is nothing more, and a right-click on another root while
+            // it is up opens that root's.
+            let closing = root.menu-shown();
+            let ctrl-menu = root.ctrl-click-menu && e.button == PointerEventButton.left
+                && e.modifiers.meta;
+            let asks = root.has-menu && (e.button == PointerEventButton.right || ctrl-menu);
+            self.skip = closing || asks || e.button != PointerEventButton.left;
+            if (asks) {
+                root.menu(self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y);
+            }
+        }
+        clicked => {
+            if (self.skip) { return; }
+            root.clicked();
+        }
+    }
+    // The name at the row's left edge, in line with the pane's other
+    // controls and the switch under FOLDERS.
+    HorizontalLayout {
+        padding-left: 0;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-2;
+        // A name longer than the pane is cut short: the whole of it
+        // is its hover text, and the path is in its menu.
+        name := Text {
+            text: root.text;
+            color: root.on || ta.has-hover ? Theme.text : Theme.text-secondary;
+            font-size: Theme.font-xs;
+            font-weight: root.on ? Theme.weight-medium : Theme.weight-regular;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            opacity: root.offline ? 0.55 : 1;
+        }
+        if root.archive: Image {
+            source: @image-url("../icons/cloud.svg");
+            colorize: Theme.text-muted;
+            width: 12px;
+            height: 12px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.offline ? @tr("offline") : root.count;
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+}
+
+// The Export queue, a section of the left pane's own in a header's look
+// and with a header's drag: the chevron's room left empty, so its icon
+// and title line up with theirs, its count at the right, and the whole
+// row lit under the pointer and opening the queue's view, lit as chosen
+// while it shows. Nothing to fold: no body and no box. The drag is
+// `Section`'s, as its header moves its section in a SectionStack.
+export component QueueHeader inherits Rectangle {
+    in property <int> count;
+    in property <bool> on;
+    callback clicked();
+    /// Whether a menu is up: the press that closes it reaches the row
+    /// under it too, and is not a press there.
+    pure callback menu-shown() -> bool;
+    /// The whole title as hover text, when the row cuts it short, and
+    /// where it goes, in the window's pixels; an empty text takes it
+    /// down. A sheet up over the window (`quiet`) puts none up.
+    callback tip(string, length, length);
+    in property <bool> quiet;
+    property <bool> tipped;
+    in property <bool> reorderable: false;
+    callback reorder-started();
+    callback reorder-moved(length, length);
+    callback reorder-ended(bool) -> bool;
+    property <bool> reorder-armed: false;
+    property <bool> reorder-dragging: false;
+    property <bool> reorder-swallow: false;
+    property <length> reorder-down-y;
+    // As `Section.reorder-press`: a drag past 8 px up or down moves the
+    // header; another button puts it back; a release off the row drops.
+    function reorder-press(e: PointerEvent, y: length) {
+        if ((e.kind == PointerEventKind.down || e.kind == PointerEventKind.up)
+            && e.button != PointerEventButton.left) {
+            if (root.reorder-armed || root.reorder-dragging) {
+                root.reorder-swallow = root.reorder-dragging;
+                root.reorder-finish(false);
+                root.reorder-armed = false;
+            }
+            return;
+        }
+        if (e.kind == PointerEventKind.down) {
+            root.reorder-swallow = false;
+            root.reorder-armed = root.reorderable && e.button == PointerEventButton.left;
+            root.reorder-down-y = y;
+            root.reorder-dragging = false;
+        } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+            root.reorder-finish(e.kind == PointerEventKind.up);
+            root.reorder-armed = false;
+        }
+    }
+    function reorder-motion(x: length, y: length) {
+        if (!root.reorder-armed) { return; }
+        if (!root.reorder-dragging && abs(y - root.reorder-down-y) > 8px) {
+            root.reorder-dragging = true;
+            root.untip();
+            root.reorder-started();
+        }
+        if (root.reorder-dragging) { root.reorder-moved(x, y); }
+    }
+    function reorder-finish(commit: bool) -> bool {
+        if (!root.reorder-dragging) { return false; }
+        root.reorder-dragging = false;
+        return root.reorder-ended(commit);
+    }
+    property <int> drag-cancels: SectionDrag.cancels;
+    changed drag-cancels => {
+        if (root.reorder-dragging) {
+            root.reorder-dragging = false;
+            root.reorder-armed = false;
+            root.reorder-swallow = true;
+        }
+    }
+    function untip() {
+        if (root.tipped) {
+            root.tipped = false;
+            root.tip("", 0, 0);
+        }
+    }
+    border-radius: Theme.radius-sm;
+    background: root.on ? Theme.selection : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: @tr("Export queue");
+    accessible-value: root.count;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.on;
+    accessible-action-default => { root.clicked(); }
+    // The whole title, once the pointer has rested on a row that cuts
+    // it short, as a root's row has its name.
+    Timer {
+        interval: 600ms;
+        running: ta.has-hover && title.preferred-width > title.width && !root.tipped
+            && !root.quiet && !root.reorder-dragging;
+        triggered => {
+            root.tipped = true;
+            root.tip(title.text, root.absolute-position.x, root.absolute-position.y + root.height + 2px);
+        }
+    }
+    ta := TouchArea {
+        property <bool> skip;
+        mouse-cursor: root.reorder-dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+        changed has-hover => {
+            if (!self.has-hover) { root.untip(); }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.untip();
+                self.skip = root.menu-shown() || e.button != PointerEventButton.left;
+            }
+            root.reorder-press(e, self.absolute-position.y + self.mouse-y);
+        }
+        moved => {
+            root.reorder-motion(self.absolute-position.x + self.mouse-x,
+                self.absolute-position.y + self.mouse-y);
+        }
+        clicked => {
+            if (root.reorder-swallow) {
+                root.reorder-swallow = false;
+                return;
+            }
+            if (root.reorder-finish(true)) { return; }
+            if (self.skip) { return; }
+            root.clicked();
+        }
+    }
+    // As `Section`'s header: 8 px above and below the 16 px icons, the
+    // chevron's room, the icon, and the title 8 px apart.
+    HorizontalLayout {
+        padding-top: Theme.space-2;
+        padding-bottom: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-2;
+        Rectangle { width: Theme.icon; }
+        Image {
+            source: @image-url("../icons/image-down.svg");
+            colorize: Theme.text;
+            width: Theme.icon;
+            height: Theme.icon;
+            y: (parent.height - self.height) / 2;
+        }
+        title := Text {
+            text: @tr("Export queue").to-uppercase();
+            // Said by the header, which it names.
+            accessible-role: none;
+            color: Theme.text;
+            font-size: Theme.font-xs;
+            font-weight: Theme.weight-semibold;
+            letter-spacing: 0.8px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: root.count;
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+}
+
+// A way to add a root, at the section's foot: a word, lit under the
+// pointer.
+component AddLink inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    pure callback menu-shown() -> bool;
+    height: Theme.control-height - 6px;
+    border-radius: Theme.radius-sm;
+    background: ta.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea {
+        property <bool> skip;
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.skip = root.menu-shown() || e.button != PointerEventButton.left;
+            }
+        }
+        clicked => {
+            if (self.skip) { return; }
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 0;
+        padding-right: Theme.space-2;
+        Text {
+            // Said by the link, which it names.
+            accessible-role: none;
+            text: root.text;
+            color: ta.has-hover ? Theme.text : Theme.text-secondary;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component RootsSection inherits Section {
+    in property <[RootChip]> roots;
+    in property <bool> all-on;
+    in property <int> all-count;
+    /// The folder open is not under a root, and can be added with a
+    /// press.
+    in property <bool> can-add-open;
+    /// What to say with no roots yet.
+    in property <string> empty-note;
+    in property <bool> ctrl-click-menu;
+    in-out property <bool> collapsed-roots;
+    /// A root chosen, by its path; empty for all of them.
+    callback picked(string);
+    callback removed(string);
+    callback add();
+    callback add-open();
+    /// A new name asked for a root, by its path.
+    callback rename(string);
+    /// The archive mark turned on or off for a root, by its path.
+    callback archive-toggled(string);
+    /// The keys take the focus: after a press, and before a root's menu
+    /// opens, so the window can tell the menu is up by their losing it.
+    callback focus-keys();
+    /// After a pick from the menu: the focus back on the keys once the
+    /// menu has closed.
+    callback menu-done();
+    /// A root's whole name as hover text; see `RootRow`.
+    callback tip(string, length, length);
+    /// Fired when a frame drag rests on a root for 500 ms so FOLDERS
+    /// previews that root's subfolders.
+    callback spring-root(string);
+    in property <bool> quiet;
+    pure callback menu-shown() -> bool;
+    /// The root the menu is about, and whether it is an archive.
+    property <string> menu-path;
+    property <bool> menu-archive;
+
+    title: @tr("ROOTS");
+    icon: @image-url("../icons/folder-open.svg");
+    collapsed <=> root.collapsed-roots;
+
+    function open-menu(path: string, archive: bool, x: length, y: length) {
+        root.focus-keys();
+        root.menu-path = path;
+        root.menu-archive = archive;
+        menu.show({ x: x - list.absolute-position.x, y: y - list.absolute-position.y });
+    }
+
+    list := VerticalLayout {
+        spacing: 1px;
+        // One menu for the section, placed where the right-click was,
+        // as the frame menu is one for the window. Zero-sized and never
+        // enabled itself, so it takes no click of its own.
+        menu := ContextMenuArea {
+            width: 0px;
+            height: 0px;
+            enabled: false;
+            Menu {
+                // The path, grayed: what tells two roots named alike
+                // apart.
+                MenuItem {
+                    title: root.menu-path;
+                    enabled: false;
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Rename...");
+                    activated => { root.rename(root.menu-path); root.menu-done(); }
+                }
+                MenuItem {
+                    title: @tr("Use as an archive");
+                    checkable: true;
+                    checked: root.menu-archive;
+                    activated => { root.archive-toggled(root.menu-path); root.menu-done(); }
+                }
+                MenuItem {
+                    title: @tr("Remove from library");
+                    activated => { root.removed(root.menu-path); root.menu-done(); }
+                }
+            }
+        }
+        if root.roots.length > 0: all-roots := RootRow {
+            text: @tr("All roots");
+            count: root.all-count;
+            on: root.all-on;
+            menu-shown => { return root.menu-shown(); }
+            clicked => { root.picked(""); root.focus-keys(); }
+        }
+        for r in root.roots: root-row := RootRow {
+            // Its key, for automation: the root's path.
+            accessible-id: r.path;
+            text: r.name;
+            count: r.count;
+            on: r.on;
+            offline: r.offline;
+            archive: r.archive;
+            has-menu: true;
+            can-drop: !r.archive;
+            path: r.path;
+            quiet: root.quiet;
+            tip(t, x, y) => { root.tip(t, x, y); }
+            spring-hovered(p) => { root.spring-root(p); }
+            ctrl-click-menu: root.ctrl-click-menu;
+            menu-shown => { return root.menu-shown(); }
+            clicked => { root.picked(r.path); root.focus-keys(); }
+            menu(x, y) => { root.open-menu(r.path, r.archive, x, y); }
+        }
+        if root.empty-note != "": Text {
+            text: root.empty-note;
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            wrap: word-wrap;
+        }
+        // Where the chip was: the folder open added as it is, when it
+        // is under no root, and beside it any folder, by the chooser.
+        HorizontalLayout {
+            spacing: Theme.space-1;
+            alignment: start;
+            if root.can-add-open: add-open-link := AddLink {
+                text: @tr("+ Add this folder");
+                menu-shown => { return root.menu-shown(); }
+                clicked => { root.focus-keys(); root.add-open(); }
+            }
+            add-root-link := AddLink {
+                text: @tr("+ Add a root...");
+                menu-shown => { return root.menu-shown(); }
+                clicked => { root.focus-keys(); root.add(); }
+            }
+        }
+    }
+}

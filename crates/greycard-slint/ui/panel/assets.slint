@@ -1,0 +1,425 @@
+// The sections that list what lies on disk for the develop panel: the
+// camera profiles and the looks. The presets are the left pane's, in
+// presets.slint.
+
+import { Theme } from "../theme.slint";
+import { LookRow, ProfileRow } from "../structs.slint";
+import { Section, EditSlider, Steps, PanelButton, ScrollPane, Toggle } from "../controls.slint";
+
+export component CameraSection inherits Section {
+    in-out property <bool> collapsed-camera;
+    in property <bool> raw-input;
+    in property <string> source-note;
+    in-out property <string> camera-profile;
+    /// The list: the file's own calibrations first, then the profiles
+    /// that fit this camera; with every camera shown, the profiles
+    /// grouped under their cameras' names, this camera's first.
+    in property <[ProfileRow]> camera-profile-rows;
+    in property <string> camera-profile-note;
+    in property <string> camera-profile-warning;
+    /// Whether the profile directory holds any profile, for the switch.
+    in property <bool> camera-profiles-any;
+    /// Every camera's profiles listed, not only this camera's.
+    in-out property <bool> camera-profiles-all;
+    /// The chosen profile carries a tone curve; the switch for it shows
+    /// only then.
+    in property <bool> camera-profile-has-curve;
+    /// The profile's tone curve in the display curve's place.
+    in-out property <bool> camera-tone-curve;
+    callback view-changed();
+    callback camera-profile-picked();
+    callback camera-profile-group-toggled(string);
+    callback camera-profiles-all-changed();
+
+    title: @tr("CAMERA PROFILE");
+    icon: @image-url("../icons/camera.svg");
+    // Camera profile: the hint by the heading when the frame is no raw
+    hint: root.raw-input ? "" : @tr("raw only");
+    collapsed <=> root.collapsed-camera;
+    if root.raw-input: profile-box := Rectangle {
+        border-radius: Theme.radius-md;
+        background: Theme.base;
+        border-width: 1px;
+        border-color: Theme.border;
+        // The whole list up to twelve rows, the rest a scroll away, so
+        // every camera of a copy of Adobe's folder never pushes the
+        // rest of the panel out of reach.
+        property <length> cap: 12 * (Theme.control-height + 2px) + 2px;
+        property <bool> long: profile-list.preferred-height > self.cap;
+        height: min(profile-list.preferred-height, self.cap);
+        ScrollPane {
+            profile-list := VerticalLayout {
+                padding: 2px;
+                spacing: 2px;
+                for row in root.camera-profile-rows: Rectangle {
+                    property <bool> on: !row.heading && row.name == root.camera-profile;
+                    height: Theme.control-height;
+                    border-radius: Theme.radius-sm;
+                    background: on ? Theme.raised : (profile-row.has-hover ? Theme.hover : transparent);
+                    animate background { duration: Theme.quick; }
+                    profile-row := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        // A heading's fold, as the look list's; a
+                        // profile by the label it shows.
+                        accessible-role: button;
+                        // Its key, for automation: the profile's name
+                        // as the edit stores it, or the heading's
+                        // group key.
+                        accessible-id: row.name;
+                        accessible-label: !row.heading ? row.label
+                            : row.folded ? @tr("Unfold {}", row.label) : @tr("Fold {}", row.label);
+                        accessible-action-default => { self.choose(); }
+                        function choose() {
+                            if (row.heading) {
+                                root.camera-profile-group-toggled(row.name);
+                            } else {
+                                root.camera-profile = row.name;
+                                root.camera-profile-picked();
+                            }
+                        }
+                        clicked => { self.choose(); }
+                    }
+                    // A heading: the fold's triangle, the camera, a mark
+                    // for the open frame's own, and the count.
+                    if row.heading: HorizontalLayout {
+                        padding-left: 2px;
+                        padding-right: Theme.space-2 + (profile-box.long ? Theme.scrollbar-band : 0);
+                        spacing: Theme.space-1;
+                        Rectangle {
+                            width: 14px;
+                            Image {
+                                source: @image-url("../icons/chevron-right.svg");
+                                colorize: profile-row.has-hover ? Theme.text : Theme.text-muted;
+                                width: 10px;
+                                height: 10px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                transform-rotation: row.folded ? 0deg : 90deg;
+                            }
+                        }
+                        Text {
+                            // Said by the row's fold, which it names.
+                            accessible-role: none;
+                            text: row.label;
+                            color: profile-row.has-hover ? Theme.text : Theme.text-secondary;
+                            font-size: Theme.font-xs;
+                            font-weight: Theme.weight-medium;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if row.own: Text {
+                            // Look section: the tag on a look fitted to the open frame's camera
+                            text: @tr("this camera");
+                            color: Theme.accent-text;
+                            font-size: Theme.font-xs;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: row.note;
+                            color: Theme.text-muted;
+                            font-size: Theme.font-xs;
+                            vertical-alignment: center;
+                        }
+                    }
+                    // A profile, set in under its heading's text when it
+                    // has one.
+                    if !row.heading: HorizontalLayout {
+                        padding-left: row.indented ? 2px + 14px + Theme.space-1 : Theme.space-2;
+                        padding-right: Theme.space-2 + (profile-box.long ? Theme.scrollbar-band : 0);
+                        Text {
+                            // Said by the row, which it names.
+                            accessible-role: none;
+                            text: row.label;
+                            color: on ? Theme.text : (profile-row.has-hover ? Theme.text : Theme.text-secondary);
+                            font-size: Theme.font-xs;
+                            font-weight: on ? Theme.weight-medium : Theme.weight-regular;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Under the list: the chosen profile's own tone curve in the display
+    // curve's place, an edit's choice, shown only for a profile that
+    // carries one.
+    if root.raw-input && root.camera-profile-has-curve: Toggle {
+        label: @tr("Profile tone curve");
+        checked <=> root.camera-tone-curve;
+        toggled => { root.view-changed(); }
+    }
+    // At the foot of the list: every camera's profiles, a view of the
+    // list kept in the window's settings, not in the edit.
+    if root.raw-input && root.camera-profiles-any: all-cameras-toggle := Toggle {
+        label: @tr("Show all cameras");
+        checked <=> root.camera-profiles-all;
+        toggled => { root.camera-profiles-all-changed(); }
+    }
+    if root.raw-input && root.camera-profile-warning != "": Text {
+        text: root.camera-profile-warning;
+        color: Theme.warn-yellow;
+        font-size: Theme.font-xs;
+        wrap: word-wrap;
+    }
+    if root.raw-input && root.camera-profile-note != "": Text {
+        text: root.camera-profile-note;
+        color: Theme.text-muted;
+        font-size: Theme.font-xs;
+        wrap: word-wrap;
+    }
+    if !root.raw-input: Text {
+        text: root.source-note;
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+}
+
+export component LookSection inherits Section {
+    in-out property <bool> collapsed-look;
+    in-out property <string> look-name;
+    in-out property <float> look-strength;
+    /// The list: None, then the looks grouped by the body they were
+    /// fitted for, the open frame's first, then the general looks.
+    in property <[LookRow]> look-rows;
+    /// The chosen table is off for this picture, and why.
+    in property <string> look-mismatch;
+    /// The refit button's text, empty when there is no refit to offer.
+    in property <string> look-refit;
+    callback look-refit-asked();
+    callback look-group-toggled(string);
+    in property <string> look-note;
+    in property <string> look-warning;
+    /// "fitted on" a body, when the chosen look was fitted on another
+    /// body than the open frame's.
+    in property <string> look-fitted;
+    callback look-picked();
+    /// A look's row the pointer came onto (true) or left (false), by
+    /// name: the picture shows that look while the pointer rests there.
+    callback look-hovered(string, bool);
+    /// The chosen look has files in the look folder to remove; None
+    /// has none.
+    in property <bool> look-removable;
+    callback look-remove-asked();
+    /// The chosen look has files in the look folder and none is a
+    /// link, so it can be renamed.
+    in property <bool> look-renamable;
+    callback look-rename-asked();
+    callback view-changed();
+    callback match-asked();
+
+    title: @tr("LOOK");
+    icon: @image-url("../icons/film.svg");
+    collapsed <=> root.collapsed-look;
+    // The list: no look first, then the tables
+    // the look directory holds, grouped by the
+    // body they were fitted for when any was.
+    Rectangle {
+        border-radius: Theme.radius-md;
+        background: Theme.base;
+        border-width: 1px;
+        border-color: Theme.border;
+        VerticalLayout {
+            padding: 2px;
+            spacing: 2px;
+            for row in root.look-rows: Rectangle {
+                property <bool> on: !row.heading && row.name == root.look-name;
+                height: Theme.control-height;
+                border-radius: Theme.radius-sm;
+                background: on ? Theme.raised : (look-row.has-hover ? Theme.hover : transparent);
+                animate background { duration: Theme.quick; }
+                look-row := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    accessible-role: button;
+                    // Its key, for automation: the look's name as the
+                    // edit stores it, or the heading's group key.
+                    accessible-id: row.name;
+                    // Never a bare name: a look may be called anything,
+                    // "Fit" included, and the panel's tests find the
+                    // footer's Fit by its label.
+                    accessible-label: row.heading
+                        // Look section: a look's fold button; {} is the look's name
+                        ? (row.folded ? @tr("Unfold {}", row.label) : @tr("Fold {}", row.label))
+                        // Spoken by a screen reader: a look's row; {} is its name
+                        : @tr("Look {}", row.label);
+                    accessible-action-default => { self.choose(); }
+                    function choose() {
+                        if (row.heading) {
+                            root.look-group-toggled(row.name);
+                        } else {
+                            root.look-name = row.name;
+                            root.look-picked();
+                        }
+                    }
+                    clicked => { self.choose(); }
+                    changed has-hover => {
+                        if (!row.heading) {
+                            root.look-hovered(row.name, self.has-hover);
+                        }
+                    }
+                }
+                // A heading: the fold's triangle, the body, a mark
+                // for the open frame's own, and the count.
+                if row.heading: HorizontalLayout {
+                    // A folder in a folder is set in by a triangle's
+                    // room and the spacing a level.
+                    padding-left: 2px + row.depth * (14px + Theme.space-1);
+                    padding-right: Theme.space-2;
+                    spacing: Theme.space-1;
+                    Rectangle {
+                        width: 14px;
+                        Image {
+                            source: @image-url("../icons/chevron-right.svg");
+                            colorize: look-row.has-hover ? Theme.text : Theme.text-muted;
+                            width: 10px;
+                            height: 10px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            transform-rotation: row.folded ? 0deg : 90deg;
+                        }
+                    }
+                    Text {
+                        // Said by the row's fold, which it names.
+                        accessible-role: none;
+                        text: row.label;
+                        color: look-row.has-hover ? Theme.text : Theme.text-secondary;
+                        font-size: Theme.font-xs;
+                        font-weight: Theme.weight-medium;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if row.own: Text {
+                        // Look section: the tag on a look fitted to the open frame's camera
+                        text: @tr("this camera");
+                        color: Theme.accent-text;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: row.note;
+                        color: Theme.text-muted;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                    }
+                }
+                // A look, set in under its heading's text when it has
+                // one; with the curves it has a table for, and dimmed
+                // when it has none for this picture's.
+                if !row.heading: HorizontalLayout {
+                    // The heading's own padding, its triangle's room
+                    // and its spacing, so the names line up with it.
+                    padding-left: row.depth > 0 ? 2px + row.depth * (14px + Theme.space-1) : Theme.space-2;
+                    padding-right: Theme.space-2;
+                    spacing: Theme.space-2;
+                    Text {
+                        text: row.label;
+                        color: row.off
+                            ? Theme.text-muted
+                            : (on || look-row.has-hover ? Theme.text : Theme.text-secondary);
+                        font-size: Theme.font-xs;
+                        font-weight: on ? Theme.weight-medium : Theme.weight-regular;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if row.note != "": Text {
+                        text: row.note;
+                        color: Theme.text-muted;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+    strength-slider := EditSlider {
+        // Look section: the slider
+        label: @tr("Strength");
+        enabled: root.look-name != "none";
+        minimum: 0;
+        maximum: 1;
+        default: 1;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.look-strength;
+        scale: 100;
+        text: round(root.look-strength * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    if root.look-warning != "": Text {
+        text: root.look-warning;
+        color: Theme.warn-yellow;
+        font-size: Theme.font-xs;
+        wrap: word-wrap;
+    }
+    if root.look-mismatch != "": Text {
+        text: root.look-mismatch;
+        color: Theme.warn-yellow;
+        font-size: Theme.font-xs;
+        wrap: word-wrap;
+    }
+    if root.look-refit != "": HorizontalLayout {
+        alignment: end;
+        // The camera match's sheet, over this look's
+        // group, under the picture's display curve.
+        PanelButton {
+            text: root.look-refit;
+            clicked => { root.look-refit-asked(); }
+        }
+    }
+    if root.look-fitted != "": Text {
+        text: root.look-fitted;
+        color: Theme.text-secondary;
+        font-size: Theme.font-xs;
+        wrap: word-wrap;
+    }
+    if root.look-note != "": Text {
+        text: root.look-note;
+        color: Theme.text-muted;
+        font-size: Theme.font-xs;
+        wrap: word-wrap;
+    }
+    // The chosen look renamed, or its files to the trash, each behind
+    // a sheet: a row of their own, the three buttons below not leaving
+    // room for them.
+    if root.look-removable || root.look-renamable: HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: end;
+        if root.look-renamable: rename-look-button := PanelButton {
+            text: @tr("Rename...");
+            icon: @image-url("../icons/pencil.svg");
+            clicked => { root.look-rename-asked(); }
+        }
+        if root.look-removable: remove-look-button := PanelButton {
+            text: @tr("Remove this look...");
+            icon: @image-url("../icons/trash-2.svg");
+            clicked => { root.look-remove-asked(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
+        alignment: end;
+        // The camera match: a look fitted per body
+        // and picture style from the raws' JPEGs.
+        PanelButton {
+            text: @tr("Fit this camera's look...");
+            clicked => { root.match-asked(); }
+        }
+        // Back to no look at a full strength,
+        // which is what the section opens at.
+        PanelButton {
+            text: @tr("Reset");
+            icon: @image-url("../icons/rotate-ccw.svg");
+            clicked => {
+                root.look-name = "none";
+                root.look-strength = 1.0;
+                root.look-picked();
+            }
+        }
+    }
+}

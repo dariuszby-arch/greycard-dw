@@ -1,0 +1,240 @@
+// The camera match sheet: the Look section's "Fit this camera's
+// look". The scope, the bodies and styles found in it with what the
+// fit will do with each, then a progress line while it runs and a
+// line a group as each lands.
+
+import { Theme } from "../theme.slint";
+import { PanelButton, Segmented, Toggle, ScrollPane } from "../controls.slint";
+import { MatchGroup } from "../structs.slint";
+import { LoadingCard } from "loading.slint";
+import { Check } from "carry-list.slint";
+
+export component MatchSheet inherits Rectangle {
+    /// "Library" or "This folder".
+    in-out property <string> match-scope;
+    /// The scopes on offer: the library only when one is indexed.
+    in property <[string]> match-scopes;
+    /// Why the library is not on offer, when it is not.
+    in property <string> match-scope-note;
+    /// The display curve the run develops under, the open picture's,
+    /// and which look a refit is for when the sheet was opened for one.
+    in property <string> match-curve-note;
+    /// One line a group: the body and style, its frames, and whether
+    /// it will fit, borrow or be skipped and why.
+    in property <[MatchGroup]> match-groups;
+    /// What the survey found beside the groups: frames not read yet,
+    /// frames with no fixed style; or, while it reads the files, how
+    /// many of them it has read.
+    in property <string> match-summary;
+    /// What the list says when it has no group: that the survey is
+    /// reading, why it failed, or that it found none.
+    in property <string> match-list-note;
+    in property <bool> match-can-fit;
+    /// The Fit button's words, counting the groups checked, and the
+    /// reason under it when it is off.
+    in property <string> match-fit-label: @tr("Fit");
+    in property <string> match-fit-note;
+    /// A group's box pressed, by its place in the list.
+    callback match-group-toggled(int);
+    /// Replace a table the run would otherwise leave alone: a user's
+    /// own, a body's own fit under a borrow, a fit from more frames.
+    in-out property <bool> match-replace;
+    callback match-replace-toggled();
+    in property <bool> match-running;
+    /// A run went to its end and nothing has changed since: Fit is
+    /// off, and Close is the sheet's button.
+    in property <bool> match-done;
+    in property <string> match-progress;
+    /// How much of the run is done, 0 to 1; below 0 while there is
+    /// nothing to count (starting, done), and the words stand alone.
+    /// Stop holds it where it was.
+    in property <float> match-fraction: -1;
+    /// One line a group as its result lands.
+    in property <[string]> match-results;
+    callback match-scope-picked(string);
+    callback match-fit();
+    callback match-cancel();
+    callback match-close();
+
+    background: #000000a0;
+    TouchArea { clicked => { if (!root.match-running) { root.match-close(); } } }
+    Rectangle {
+        width: 600px;
+        // As tall as it needs, up to the window less a margin; past
+        // that the body scrolls and the buttons stay in reach below
+        // it. A run over a library writes a result line a group, and
+        // the first cut grew past the window with the buttons, so the
+        // sheet could not be closed by them.
+        height: min(match-sheet.preferred-height + button-row.preferred-height, root.height - 48px);
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000099;
+        clip: true;
+        TouchArea { }
+        VerticalLayout {
+        ScrollPane {
+            min-height: 80px;
+            vertical-stretch: 1;
+        match-sheet := VerticalLayout {
+            padding: Theme.space-5;
+            padding-right: Theme.space-5 + Theme.scrollbar-band;
+            padding-bottom: Theme.space-2;
+            spacing: Theme.space-3;
+            heading := Text {
+                text: @tr("Fit this camera's look");
+                font-size: Theme.font-lg;
+                font-weight: Theme.weight-medium;
+                color: Theme.text;
+            }
+            Text {
+                text: @tr("Fits a look per camera and picture style to its JPEGs. Groups under 20 frames borrow or are skipped.");
+                font-size: Theme.font-xs;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            scope := Segmented {
+                // Where the match looks, named by the sheet's heading.
+                name: heading.text;
+                options: root.match-scopes;
+                current <=> root.match-scope;
+                enabled: !root.match-running;
+                selected(s) => { root.match-scope-picked(s); }
+            }
+            if root.match-scope-note != "": Text {
+                text: root.match-scope-note;
+                font-size: Theme.font-xs;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            if root.match-curve-note != "": Text {
+                text: root.match-curve-note;
+                font-size: Theme.font-xs;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                border-radius: Theme.radius-md;
+                background: Theme.base;
+                border-width: 1px;
+                border-color: Theme.border;
+                // The list scrolls inside its box, as the snapshots do,
+                // so a library of many bodies keeps the buttons on
+                // screen.
+                preferred-height: min(group-list.preferred-height, 200px);
+                max-height: self.preferred-height;
+                groups-scroll := ScrollPane {
+                    // The groups at their own height, a line wrapped to
+                    // two or three: left to itself the pane counts each
+                    // a line, and the last is cut with nothing to scroll.
+                    content-height: group-list.preferred-height;
+                    content-width: self.visible-width;
+                    group-list := VerticalLayout {
+                        width: groups-scroll.visible-width;
+                        padding: Theme.space-2;
+                        padding-right: Theme.space-2 + Theme.scrollbar-band;
+                        spacing: Theme.space-1;
+                        for group[i] in root.match-groups: HorizontalLayout {
+                            spacing: Theme.space-2;
+                            // The box: a group's own, checked at first.
+                            // The carry list's check, so Tab stops on it
+                            // and Space turns it over.
+                            Rectangle {
+                                width: 20px;
+                                group-check := Check {
+                                    // Its key, for automation: the group's name.
+                                    accessible-id: group.name;
+                                    x: 0;
+                                    y: 0;
+                                    width: 20px;
+                                    height: 18px;
+                                    a11y: @tr("Fit {}", group.name);
+                                    state: group.checked ? 2 : 0;
+                                    enabled: !root.match-running;
+                                    toggled => { root.match-group-toggled(i); }
+                                }
+                            }
+                            Text {
+                                text: group.text;
+                                font-size: Theme.font-xs;
+                                color: group.checked ? Theme.text : Theme.text-muted;
+                                wrap: word-wrap;
+                                height: self.preferred-height;
+                            }
+                        }
+                        if root.match-groups.length == 0 && root.match-list-note != "": Text {
+                            text: root.match-list-note;
+                            wrap: word-wrap;
+                            height: self.preferred-height;
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+            }
+            replace-toggle := Toggle {
+                label: @tr("Replace existing looks");
+                checked <=> root.match-replace;
+                enabled: !root.match-running;
+                toggled => { root.match-replace-toggled(); }
+            }
+            if root.match-fit-note != "": Text {
+                text: root.match-fit-note;
+                font-size: Theme.font-xs;
+                color: Theme.warn-yellow;
+                wrap: word-wrap;
+            }
+            if root.match-summary != "": Text {
+                text: root.match-summary;
+                font-size: Theme.font-xs;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            // The bar and its words, there whenever the sheet is, with
+            // two lines for the words, so the buttons stay where they
+            // are as it comes and goes; the end of a run is said in
+            // them, wrapped, and cut at the end of the second line.
+            LoadingCard {
+                visible: root.match-running || root.match-progress != "";
+                words-lines: 2;
+                plate: false;
+                side: 0px;
+                fraction: root.match-fraction;
+                line: root.match-progress;
+                words-color: Theme.text;
+                words-size: Theme.font-sm;
+                words-align: left;
+                wrap: !root.match-running;
+            }
+            for line in root.match-results: Text {
+                text: line;
+                font-size: Theme.font-xs;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+        }
+            button-row := HorizontalLayout {
+                padding: Theme.space-5;
+                padding-top: Theme.space-3;
+                spacing: Theme.space-2;
+                PanelButton {
+                    text: root.match-running ? @tr("Stop") : @tr("Close");
+                    primary: root.match-done && !root.match-running;
+                    clicked => {
+                        if (root.match-running) { root.match-cancel(); } else { root.match-close(); }
+                    }
+                }
+                PanelButton {
+                    text: root.match-fit-label;
+                    icon: @image-url("../icons/film.svg");
+                    primary: !root.match-done;
+                    enabled: root.match-can-fit && !root.match-running;
+                    clicked => { root.match-fit(); }
+                }
+            }
+        }
+    }
+}

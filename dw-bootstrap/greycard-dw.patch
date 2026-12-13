@@ -487,7 +487,7 @@ index 458bc03f..e3c47606 100644
  rawler.workspace = true
  image.workspace = true
 diff --git a/crates/greycard-core/src/picture.rs b/crates/greycard-core/src/picture.rs
-index 6fdd6822..b27ccf48 100644
+index 6fdd6822..aea6ff23 100644
 --- a/crates/greycard-core/src/picture.rs
 +++ b/crates/greycard-core/src/picture.rs
 @@ -112,7 +112,17 @@ pub fn white_temp_tint(white: Chromaticity) -> rawcolor::TempTint {
@@ -546,6 +546,16 @@ index 6fdd6822..b27ccf48 100644
      let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
          .with_guessed_format()
          .map_err(|e| Error::Decode(e.to_string()))?;
+@@ -2493,7 +2519,8 @@ mod tests {
+         assert_eq!(is_picture_path(Path::new("IMG_0001.HEIC")), heif);
+         assert_eq!(is_picture_path(Path::new("x.heif")), heif);
+         assert_eq!(is_picture_path(Path::new("x.HIF")), heif);
+-        assert_eq!(EXTENSIONS[5..], HEIF_EXTENSIONS);
++        assert_eq!(EXTENSIONS[5..8], HEIF_EXTENSIONS);
++        assert!(is_picture_path(Path::new("x.JXL")));
+         assert!(is_heif_path(Path::new("a.HeIc")));
+         assert!(!is_heif_path(Path::new("a.jpg")));
+         assert!(is_heif_path(Path::new("a.HIF")));
 diff --git a/crates/greycard-engine/src/fingerprint.rs b/crates/greycard-engine/src/fingerprint.rs
 index c5ad116e..bde82470 100644
 --- a/crates/greycard-engine/src/fingerprint.rs
@@ -1107,7 +1117,7 @@ index d7de3ff7..bf100c62 100644
                              VerticalLayout {
                                  padding-left: root.indent;
 diff --git a/crates/greycard-ui/src/headless.rs b/crates/greycard-ui/src/headless.rs
-index da2de627..aeb5bff8 100644
+index da2de627..81bdfd75 100644
 --- a/crates/greycard-ui/src/headless.rs
 +++ b/crates/greycard-ui/src/headless.rs
 @@ -58,6 +58,7 @@ pub(crate) fn request(cli: &Cli, target: &Path) -> Request {
@@ -1118,6 +1128,14 @@ index da2de627..aeb5bff8 100644
      }
  }
  
+@@ -207,6 +208,7 @@ mod tests {
+                 xmp_sidecars: true,
+                 author: None,
+                 copyright: None,
++                ..Request::default()
+             }
+         );
+         assert_eq!(
 diff --git a/crates/greycard-ui/src/panel/deliver.rs b/crates/greycard-ui/src/panel/deliver.rs
 index e2b0ac21..903da236 100644
 --- a/crates/greycard-ui/src/panel/deliver.rs
@@ -1188,6 +1206,18 @@ index d6e79766..b259a78d 100644
 +    app.set_export_jxl_lossless(false);
 +    assert_eq!(read_sheet(&app), sheet);
 +}
+diff --git a/crates/greycard-ui/src/settings.rs b/crates/greycard-ui/src/settings.rs
+index f78f8f2a..6b39e796 100644
+--- a/crates/greycard-ui/src/settings.rs
++++ b/crates/greycard-ui/src/settings.rs
+@@ -1403,6 +1403,7 @@ mod tests {
+         let sheet = Sheet {
+             format: "PNG".into(),
+             quality: 60.0,
++            jxl: crate::export::JxlSettings::default(),
+             size: "2048".into(),
+             custom: "3000".into(),
+             space: "Display P3".into(),
 diff --git a/docs/guide/export.md b/docs/guide/export.md
 index 8f5ccbec..4f16e940 100644
 --- a/docs/guide/export.md

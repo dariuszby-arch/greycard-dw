@@ -1,0 +1,395 @@
+// The METADATA section: the selection's title, caption, keywords, and
+// location, typed in the window and written to every frame chosen, as
+// a rating key writes its stars (`panel/words.rs`).
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { KeywordChip, FrameTexts, FrameMarks } from "../structs.slint";
+import { Section, Typing, Folds } from "../controls.slint";
+
+// A keyword on the selection: the word, and a cross that takes it off
+// every frame. One that only some of the frames carry is dimmed, and
+// a click on its word puts it on the rest.
+component WordChip inherits Rectangle {
+    in property <string> word;
+    in property <bool> all;
+    callback removed();
+    callback spread();
+    height: Theme.control-height - 6px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.raised;
+    accessible-role: button;
+    // Spoken by a screen reader: a keyword chip
+    accessible-label: @tr("Keyword {}", root.word);
+    accessible-action-default => { root.removed(); }
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: 3px;
+        spacing: 2px;
+        // A long word is cut short rather than run past the left
+        // pane's edge, which is narrower than the panel.
+        Rectangle {
+            property <length> most: 150px;
+            min-width: min(word-text.preferred-width, self.most);
+            preferred-width: min(word-text.preferred-width, self.most);
+            max-width: self.most;
+            word-text := Text {
+                width: parent.width;
+                text: root.word;
+                color: root.all ? Theme.text : Theme.text-muted;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
+                overflow: elide;
+                height: 100%;
+            }
+            TouchArea {
+                enabled: !root.all;
+                mouse-cursor: root.all ? MouseCursor.default : MouseCursor.pointer;
+                clicked => { root.spread(); }
+            }
+        }
+        Rectangle {
+            width: 14px;
+            Image {
+                source: @image-url("../icons/x.svg");
+                colorize: cross.has-hover ? Theme.text : Theme.text-muted;
+                width: 10px;
+                height: 10px;
+            }
+            cross := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.removed(); }
+            }
+        }
+    }
+}
+
+// One of the section's text fields: what the frames chosen say, or
+// Mixed over frames that differ. Enter sends it and gives the keys
+// back; the focus going elsewhere sends it too; Esc puts back what the
+// frames say and gives the keys back, so the next 1 to 5 is a rating
+// again. One line: a line feed pasted is a space (Slint's own), and a
+// caption read from a file keeps its lines until it is typed over.
+component WordField inherits LineEdit {
+    /// What the frames chosen say, which Esc puts back.
+    in property <string> shown;
+    in property <bool> mixed;
+    /// Typed in since it was last put out or sent.
+    in-out property <bool> dirty;
+    callback sent(string);
+    callback focus-keys();
+
+    function send() {
+        if (root.dirty) {
+            root.dirty = false;
+            root.sent(root.text);
+        }
+    }
+    // Metadata: the Title hint when the chosen frames' titles differ
+    placeholder-text: root.mixed ? @tr("Mixed") : "";
+    edited(t) => { root.dirty = true; }
+    accepted(t) => { root.send(); root.focus-keys(); }
+    changed has-focus => {
+        Typing.box-focus(self.has-focus);
+        if (!self.has-focus) { root.send(); }
+    }
+    key-pressed(e) => {
+        if (e.text == Key.Escape) {
+            root.text = root.shown;
+            root.dirty = false;
+            root.focus-keys();
+            return accept;
+        }
+        return reject;
+    }
+}
+
+// A field's name, over it.
+component FieldName inherits Text {
+    color: Theme.text;
+    font-size: Theme.font-sm;
+    vertical-alignment: center;
+}
+
+export component MetaSection inherits Section {
+    /// Whether a frame is chosen at all: the fields are dead without.
+    in property <bool> frame-meta-on;
+    /// Each text every frame chosen has, empty when they differ, and
+    /// which of them differ.
+    in property <FrameTexts> frame-texts;
+    in property <FrameMarks> frame-texts-mixed;
+    /// The fields' texts and which were typed in since they were last
+    /// put out or sent; the window's own, so a click on a frame can
+    /// send them first (`commit-texts` in app.slint).
+    in-out property <FrameTexts> texts-typed;
+    in-out property <FrameMarks> texts-dirty;
+    in property <[KeywordChip]> frame-keywords;
+    in-out property <string> keyword-text;
+    in-out property <[string]> keyword-completions;
+    /// The completion Up and Down are on; -1 for none.
+    in-out property <int> keyword-pick;
+    in property <int> set-count;
+    in-out property <bool> collapsed-metadata;
+    /// A field sent: its place in `meta::Text::ALL`, and its text.
+    callback text-edited(int, string);
+    callback keyword-typed(string);
+    callback keyword-added(string);
+    callback keyword-removed(string);
+    callback keyword-focused();
+    callback focus-keys();
+
+    title: @tr("METADATA");
+    icon: @image-url("../icons/pencil.svg");
+    collapsed <=> root.collapsed-metadata;
+
+    // The completion `i` or, below zero, what is typed: put on and
+    // the field emptied for the next.
+    function take(i: int) {
+        if (i >= 0 && i < root.keyword-completions.length) {
+            root.keyword-added(root.keyword-completions[i]);
+        } else if (root.keyword-text != "") {
+            root.keyword-added(root.keyword-text);
+        }
+        root.keyword-text = "";
+        root.keyword-completions = [];
+        root.keyword-pick = -1;
+    }
+
+    // Each name over its field rather than beside it: the left pane,
+    // where the section is over the grid, is narrower than the panel,
+    // and a field there beside its name would run past its edge.
+    FieldName { text: @tr("Title"); }
+    Rectangle { height: Theme.space-1; }
+    title-field := WordField {
+        text <=> root.texts-typed.title;
+        dirty <=> root.texts-dirty.title;
+        shown: root.frame-texts.title;
+        mixed: root.frame-texts-mixed.title;
+        accessible-label: @tr("Frame title");
+        enabled: root.frame-meta-on;
+        sent(t) => { root.text-edited(0, t); }
+        focus-keys => { root.focus-keys(); }
+    }
+    Rectangle { height: Theme.space-1; }
+    FieldName { text: @tr("Caption"); }
+    Rectangle { height: Theme.space-1; }
+    caption-field := WordField {
+        text <=> root.texts-typed.caption;
+        dirty <=> root.texts-dirty.caption;
+        shown: root.frame-texts.caption;
+        mixed: root.frame-texts-mixed.caption;
+        accessible-label: @tr("Caption");
+        enabled: root.frame-meta-on;
+        sent(t) => { root.text-edited(1, t); }
+        focus-keys => { root.focus-keys(); }
+    }
+    Rectangle { height: Theme.space-1; }
+    Text {
+        text: @tr("Keywords");
+        color: Theme.text;
+        font-size: Theme.font-sm;
+        vertical-alignment: center;
+    }
+    Rectangle { height: Theme.space-1; }
+    // The chips' flow, as tall as its rows at the width it is given,
+    // so the section grows with them and the field below keeps its own
+    // line. Measured in a box of its own: in the section's column the
+    // flow's rows are counted at another width than it is laid out at,
+    // too few with many words, and the field is clipped under the
+    // section's foot.
+    if root.frame-keywords.length > 0: Rectangle {
+        height: chips.preferred-height;
+        chips := FlexboxLayout {
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: Theme.space-1;
+            for chip in root.frame-keywords: WordChip {
+                word: chip.word;
+                all: chip.all;
+                removed => { root.keyword-removed(chip.word); root.focus-keys(); }
+                spread => { root.keyword-added(chip.word); root.focus-keys(); }
+            }
+        }
+    }
+    keyword-field := LineEdit {
+        text <=> root.keyword-text;
+        // Metadata: the keyword field's hint
+        accessible-label: @tr("Add keywords");
+        enabled: root.frame-meta-on;
+        placeholder-text: @tr("Add keywords");
+        edited(t) => { root.keyword-typed(t); }
+        // Enter takes the completion picked, or what is typed; on an
+        // empty field it gives the keys back.
+        accepted(t) => {
+            if (root.keyword-text == "" && root.keyword-pick < 0) {
+                root.focus-keys();
+            } else {
+                root.take(root.keyword-pick);
+            }
+        }
+        changed has-focus => {
+            Typing.box-focus(self.has-focus);
+            if (self.has-focus) {
+                root.keyword-focused();
+            } else {
+                root.keyword-completions = [];
+                root.keyword-pick = -1;
+            }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.keyword-text = "";
+                root.keyword-completions = [];
+                root.keyword-pick = -1;
+                root.focus-keys();
+                return accept;
+            }
+            // Tab takes the completion picked, or the first; with
+            // nothing offered it is Tab as ever.
+            if (e.text == Key.Tab && root.keyword-completions.length > 0) {
+                root.take(max(0, root.keyword-pick));
+                return accept;
+            }
+            if (e.text == Key.DownArrow && root.keyword-completions.length > 0) {
+                root.keyword-pick = min(root.keyword-completions.length - 1, root.keyword-pick + 1);
+                return accept;
+            }
+            if (e.text == Key.UpArrow && root.keyword-completions.length > 0) {
+                root.keyword-pick = max(-1, root.keyword-pick - 1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    // The library's words that begin with what is typed, under the
+    // field while it has the keys: a click, Tab or Enter on the one
+    // Up and Down are on takes it.
+    if root.keyword-completions.length > 0 && keyword-field.has-focus: keyword-list := Rectangle {
+        // The list is in the section's column, so in the panel it can
+        // open past the view's foot, as it does under the last section
+        // of the Develop tab. The panel brings the field and the list
+        // into view, and does nothing when they are in view already.
+        // The pane beside the grid is not the panel's to scroll. As a
+        // section opened by its header (`Section`), the list is followed
+        // as it opens, grows, or shrinks, until its layout settles or
+        // the user scrolls: a move of the panel alone is no reveal, so
+        // the wheel is not pulled back.
+        property <bool> chased: false;
+        property <length> chased-y: self.chased ? self.absolute-position.y : 0px;
+        changed chased-y => { self.show(); }
+        property <int> let-go: Folds.let-go;
+        changed let-go => { self.chased = false; }
+        function follow() {
+            if (!root.one-of-panel) { return; }
+            self.chased = true;
+            // Not laid out yet: its height, when it comes, follows.
+            if (self.height > 0px) {
+                Folds.reveal-first = true;
+                self.show();
+            }
+        }
+        function show() {
+            if (!self.chased || self.height <= 0px) { return; }
+            Folds.reveal-y = keyword-field.absolute-position.y;
+            Folds.reveal-height = self.absolute-position.y + self.height - keyword-field.absolute-position.y;
+            Folds.reveal += 1;
+        }
+        init => { self.follow(); }
+        changed height => { self.follow(); }
+        // Past the layout's settling, with room for a slow frame.
+        Timer {
+            interval: 400ms;
+            running: keyword-list.chased;
+            triggered => { keyword-list.chased = false; }
+        }
+        border-radius: Theme.radius-sm;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.raised;
+        VerticalLayout {
+            padding: 2px;
+            for word[i] in root.keyword-completions: Rectangle {
+                height: Theme.control-height - 6px;
+                border-radius: Theme.radius-sm;
+                background: i == root.keyword-pick ? Theme.selection : (row.has-hover ? Theme.hover : transparent);
+                Text {
+                    x: Theme.space-2;
+                    width: parent.width - 2 * Theme.space-2;
+                    text: word;
+                    color: Theme.text;
+                    font-size: Theme.font-xs;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                row := TouchArea {
+                    // To a screen reader a button, named by its word.
+                    accessible-role: button;
+                    accessible-label: word;
+                    accessible-action-default => { root.take(i); keyword-field.focus(); }
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.take(i); keyword-field.focus(); }
+                }
+            }
+        }
+    }
+    Rectangle { height: Theme.space-1; }
+    FieldName { text: @tr("Sublocation"); }
+    Rectangle { height: Theme.space-1; }
+    sublocation-field := WordField {
+        text <=> root.texts-typed.sublocation;
+        dirty <=> root.texts-dirty.sublocation;
+        shown: root.frame-texts.sublocation;
+        mixed: root.frame-texts-mixed.sublocation;
+        accessible-label: @tr("Sublocation");
+        enabled: root.frame-meta-on;
+        sent(t) => { root.text-edited(2, t); }
+        focus-keys => { root.focus-keys(); }
+    }
+    Rectangle { height: Theme.space-1; }
+    FieldName { text: @tr("City"); }
+    Rectangle { height: Theme.space-1; }
+    city-field := WordField {
+        text <=> root.texts-typed.city;
+        dirty <=> root.texts-dirty.city;
+        shown: root.frame-texts.city;
+        mixed: root.frame-texts-mixed.city;
+        accessible-label: @tr("City");
+        enabled: root.frame-meta-on;
+        sent(t) => { root.text-edited(3, t); }
+        focus-keys => { root.focus-keys(); }
+    }
+    Rectangle { height: Theme.space-1; }
+    FieldName { text: @tr("State/Province"); }
+    Rectangle { height: Theme.space-1; }
+    state-field := WordField {
+        text <=> root.texts-typed.state;
+        dirty <=> root.texts-dirty.state;
+        shown: root.frame-texts.state;
+        mixed: root.frame-texts-mixed.state;
+        accessible-label: @tr("State/Province");
+        enabled: root.frame-meta-on;
+        sent(t) => { root.text-edited(4, t); }
+        focus-keys => { root.focus-keys(); }
+    }
+    Rectangle { height: Theme.space-1; }
+    FieldName { text: @tr("Country"); }
+    Rectangle { height: Theme.space-1; }
+    country-field := WordField {
+        text <=> root.texts-typed.country;
+        dirty <=> root.texts-dirty.country;
+        shown: root.frame-texts.country;
+        mixed: root.frame-texts-mixed.country;
+        accessible-label: @tr("Country");
+        enabled: root.frame-meta-on;
+        sent(t) => { root.text-edited(5, t); }
+        focus-keys => { root.focus-keys(); }
+    }
+    if root.set-count > 1: Text {
+        text: @tr("What is typed goes on all {n} frame chosen; a dimmed word is on some of them." | "What is typed goes on all {n} frames chosen; a dimmed word is on some of them." % root.set-count);
+        color: Theme.text-muted;
+        font-size: Theme.font-xs;
+        wrap: word-wrap;
+    }
+}
