@@ -1,0 +1,165 @@
+name: Greycard DW packages
+
+on:
+  push:
+    branches: [main]
+    paths: [dw-bootstrap/greycard-dw.patch, .github/workflows/dw-packages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_BUILD_JOBS: 1
+  GREYCARD_RELEASE: '1'
+  LCMS2_STATIC: '1'
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f Cargo.toml ]; then
+            git -c http.https://github.com/.extraheader= fetch --depth=1 https://github.com/jessolmstead/greycard.git refs/tags/v0.14.1
+            test "$(git rev-parse FETCH_HEAD^{commit})" = 4fe2c50b310b6c896c76380f814ad97fb576f827
+            git archive FETCH_HEAD | tar -xf -
+            git apply --whitespace=nowarn dw-bootstrap/greycard-dw.patch
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -A
+            git commit -s -m 'Import Greycard 0.14.1 and add JPEG XL for DW1'
+            git push origin HEAD:main
+          fi
+          grep -q 'version = "0.14.1-dw1"' Cargo.toml
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: source
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.98.0
+      - name: JPEG XL native tests
+        run: cargo test --locked -p greycard-render --lib export::jxl -- --nocapture
+      - name: Build Windows
+        run: cargo build --locked --release -p greycard-ui -p greycard-cli
+      - name: Package notices
+        run: |
+          cargo install cargo-about --locked --version 0.9.3 --features cli
+          scripts/notices.sh
+      - name: Portable package and startup check
+        run: |
+          set -euo pipefail
+          mkdir -p target/dw-runtime
+          curl -fL --retry 3 https://github.com/jessolmstead/greycard/releases/download/v0.14.1/greycard-0.14.1-x86_64-windows.zip -o target/dw-runtime/windows.zip
+          curl -fL --retry 3 https://github.com/jessolmstead/greycard/releases/download/v0.14.1/SHA256SUMS -o target/dw-runtime/SHA256SUMS
+          python - <<'PY'
+          import hashlib, pathlib, zipfile
+          p=pathlib.Path('target/dw-runtime')
+          want={line.split()[1]:line.split()[0] for line in (p/'SHA256SUMS').read_text().splitlines()}
+          assert hashlib.sha256((p/'windows.zip').read_bytes()).hexdigest()==want['greycard-0.14.1-x86_64-windows.zip']
+          zipfile.ZipFile(p/'windows.zip').extractall(p/'windows')
+          PY
+          python scripts/package-dw.py --platform windows --binaries target/release --runtime target/dw-runtime/windows/bin
+          target/release/greycard.exe --version
+          target/release/greycard-ui.exe --version
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Greycard-DW-Windows
+          path: dist-dw/*.zip
+          retention-days: 30
+
+  mx:
+    needs: source
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+      - name: Debian 12 build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 unzip xz-utils liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.98.0
+      - name: JPEG XL native tests
+        run: cargo test --locked -p greycard-render --lib export::jxl -- --nocapture
+      - name: Build for MX 23
+        run: cargo build --locked --release -p greycard-ui -p greycard-cli
+      - name: Package notices
+        run: |
+          cargo install cargo-about --locked --version 0.9.3 --features cli
+          scripts/notices.sh
+      - name: MX AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p target/dw-runtime
+          cd target/dw-runtime
+          curl -fL --retry 3 https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-linux-x64-1.28.0.tgz -o ort.tgz
+          echo 'a3e1b79d7bb1bf09696ce675f49e4064e6c81f6202b8225624fff0e93f8d6407  ort.tgz' | sha256sum -c -
+          tar xf ort.tgz
+          curl -fL --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o appimagetool
+          echo 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool' | sha256sum -c -
+          curl -fL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o runtime
+          echo '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime' | sha256sum -c -
+          chmod +x appimagetool runtime
+          cd ../..
+          python3 scripts/package-dw.py --platform mx --binaries target/release --runtime target/dw-runtime/onnxruntime-linux-x64-1.28.0/lib
+          ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw1_MX_Linux_x86_64.AppImage
+          dist-dw/Greycard_DW_0.14.1-dw1_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Greycard-DW-MX
+          path: dist-dw/*.AppImage
+          retention-days: 30
+
+  release:
+    needs: [source, windows, mx]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DW_SOURCE_SHA: ${{ needs.source.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages
+          sha256sum *.zip *.AppImage > SHA256SUMS
+          cat > RELEASE_NOTES_PL.md <<'EOF'
+          Greycard DW 0.14.1 DW1 — wydanie testowe.
+          JPEG XL: jakość 1–100%, osobny tryb bezstratny, Effort 1–9, 8/16-bit, EXIF/XMP/ICC i zapamiętywanie opcji.
+          Windows: rozpakuj ZIP i uruchom Greycard_DW.exe.
+          MX Linux 23: uruchom AppImage po nadaniu prawa wykonywania. Moduły AI w MX korzystają z CPU; renderowanie może korzystać z GPU.
+          Testy JPEG XL uruchomiono natywnie podczas budowania obu paczek. Testy na fizycznych komputerach użytkownika pozostają do wykonania.
+          EOF
+          if ! gh release view v0.14.1-dw1 >/dev/null 2>&1; then
+            gh release create v0.14.1-dw1 --target "$DW_SOURCE_SHA" --title 'Greycard DW 0.14.1 DW1 — JPEG XL' --prerelease --notes-file RELEASE_NOTES_PL.md
+          fi
+          gh release upload v0.14.1-dw1 --clobber *.zip *.AppImage SHA256SUMS RELEASE_NOTES_PL.md
