@@ -441,7 +441,7 @@ mod tests {
                 }
             }
         }
-        std::fs::remove_dir_all(dir).unwrap();
+        crate::testing::remove_dir_retry(&dir);
     }
 
     #[test]
