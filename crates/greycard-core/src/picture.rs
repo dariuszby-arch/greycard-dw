@@ -322,6 +322,9 @@ pub fn stance_path(path: &Path) -> Result<Stance> {
 
 /// [`stance_path`] of a picture held whole.
 fn stance_of(bytes: &[u8]) -> Result<Stance> {
+    if jxl::matches(bytes) {
+        return Ok((Orientation::Normal, Some(jxl::dimensions(bytes)?)));
+    }
     use image::ImageDecoder;
     register_jxl();
     let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
@@ -531,10 +534,7 @@ pub fn probe_path(path: &Path) -> Result<Probe> {
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
     {
-        register_jxl();
-        let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-        let mut decoder = picture_decoder(reader)?;
-        let exif = decoder.exif_metadata().map_err(decode_error)?;
+        let exif = jxl::exif(&std::fs::read(path)?)?;
         return Ok(exif
             .as_deref()
             .and_then(read_tags)
@@ -858,6 +858,12 @@ where
     Ok(decoder)
 }
 
+/// Read upright JPEG XL samples for thumbnails, using the same decoder as the editor.
+pub fn jxl_samples_path(path: &Path) -> Result<(DynamicImage, Vec<u8>)> {
+    let samples = jxl::decode(&std::fs::read(path)?)?;
+    Ok((samples.image, samples.icc))
+}
+
 /// Read a JPEG, PNG, or TIFF (or, where one is read, a HEIF) into the
 /// working space.
 pub fn decode_picture_path(path: &Path) -> Result<Picture> {
@@ -868,6 +874,15 @@ pub fn decode_picture_path(path: &Path) -> Result<Picture> {
 /// Read a JPEG, PNG or TIFF (or, where one is read, a HEIF) held in
 /// memory into the working space.
 pub fn decode_picture(bytes: &[u8]) -> Result<Picture> {
+    if jxl::matches(bytes) {
+        let samples = jxl::decode(bytes)?;
+        let mut tags = samples.exif.as_deref().and_then(read_tags);
+        // jxl-oxide already applies codestream orientation.
+        if let Some(tags) = &mut tags {
+            tags.orientation = Orientation::Normal;
+        }
+        return picture_of(samples.image, Some(&samples.icc), tags);
+    }
     #[cfg(target_os = "macos")]
     if is_heif(bytes) {
         heif_gate(bytes)?;
