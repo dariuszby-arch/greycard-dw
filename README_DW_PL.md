@@ -109,3 +109,71 @@ AppImage sam w sobie nie obniża wymaganej wersji glibc.
    Testować Windows Intel Iris Xe oraz MX Linux NVIDIA GTX 1050 (2 GiB).
 5. Ujednolicić oznaczenia wersji i przygotować oddzielne pakiety Windows
    Portable ZIP, MX Linux AppImage i źródła po zaliczonych testach.
+
+
+## DW3 — neutralny import i zgodność podglądu z eksportem (plan 14.12.2026)
+
+### Obserwacje i stan diagnostyki
+
+- Użytkownik porównał w Greycard DW2 obrobiony RAW Panasonic S5D
+  P1010637.RW2 i ponownie otwarte P1010637.tif oraz P1010637.jxl
+  (6000 × 4000). Na dostarczonych zrzutach TIFF i JXL wyglądają
+  niemal identycznie, również histogramy RGB; RAW różni się zwłaszcza
+  w drobnych detalach roślinności i kształcie histogramu.
+  Nie jest to dowód zgodności próbek 16-bitowych ani dowód błędu JXL.
+- Podgląd był w trybie Dopasuj; w historii RAW widoczne nastawy Output
+  sharpen 79%, 145%, 152% oraz zmiany winiety i kadrowania. W TIFF/JXL
+  historia pokazuje Oryginał, wyostrzanie capture jest wyłączone, a
+  kilka sekcji edycji pozostaje włączonych (nie dowodzi to korekcji).
+  Nie publikować zdjęć ani zrzutów użytkownika.
+- Potwierdzone w źródłach DW2: wspólne render_framed dla TIFF/JXL
+  16-bit; dla Source::Display brak baseline RAW, zamiast krzywej
+  sceny ograniczenie do 0..1; import przez ICC do Rec.2020.
+  Domyślne Edit::for_picture powinno wyłączać capture sharpen
+  i trzy korekcje profilu obiektywu. Istniejące sidecary mogą
+  zachowywać inne nastawy. Zob. docs/notes/152-a-picture-that-is-not-a-raw-takes-no-baseline.md
+  i docs/notes/608-a-pictures-lens-corrections-start-off.md.
+- Główny histogram i histogram tła krzywych to różne etapy analizy;
+  podgląd analizowany w zmniejszonej rozdzielczości (512 px szerokości).
+  Skalowanie, LUT monitora, profil wyjściowy i wyostrzanie mogą
+  wpływać na porównanie. Promień Output sharpen zależy od pikseli
+  obrazu tworzonego na ekranie lub w eksporcie (noty 663, 730, 679).
+- Hipotezy do rozdzielenia: różnica CPU/GPU lub skali podglądu,
+  konwersja przestrzeni/gamutu, ponowna korekta po imporcie,
+  nieprawidłowy ICC, sidecar lub preset. Przyczyna niepotwierdzona.
+  Nie zmieniać działającego kodeka JXL na podstawie samych zrzutów.
+
+### Plan funkcji i kryteria akceptacji
+
+1. Dodać w ustawieniach opcję „Neutralny odczyt obrazów innych niż RAW”,
+   domyślnie włączoną, zapamiętywaną. Zakres: TIFF, JPEG XL, JPEG,
+   PNG, WebP i pozostałe obsługiwane obrazy renderowane.
+2. Nowy nieedytowany obraz powinien startować neutralnie: bez automatycznej
+   ekspozycji RAW, dodatkowej krzywej tonalnej, kontrastu, nasycenia,
+   korekcji obiektywu, wyostrzania, winiety i innych poprawek. Zachować
+   prawidłowe zarządzanie ICC, orientację i ręczną edycję. Nie wyłączać
+   świadomie zapisanej edycji/sidecarów; nie zmieniać domyślnych RAW.
+   Ustalić semantykę przełącznika po diagnostyce, bez maskowania błędu.
+3. Najpierw odtworzyć różnicę w oficjalnej bazie i DW2. Porównać
+   RAW/TIFF/JXL przy 100% oraz Dopasuj, po zakończeniu renderowania;
+   przeprowadzić A/B bez capture/output sharpen, z tym samym ICC,
+   rozmiarem, bez dodatkowych presetów i z czystym sidecarem.
+   Porównać również w niezależnej przeglądarce zarządzającej ICC.
+4. Rozdzielić eksport od importu: porównać bufor renderowania, próbki
+   TIFF/JXL lossless po niezależnym dekodowaniu, próbki i profile po
+   imporcie oraz finalny podgląd. Testować sRGB, Adobe RGB, Display P3,
+   ProPhoto RGB i Rec.2020, 8/16 bitów, obraz syntetyczny i rzeczywiste
+   zdjęcie. Histogram liczony w tej samej przestrzeni, skali i na
+   tym samym obszarze; porównać RGB, MAE, maksymalny błąd i clipping.
+5. Kryterium dla tych samych renderowanych próbek 16-bitowych:
+   TIFF i JXL Lossless muszą dać identyczne próbki po dekodowaniu,
+   z równoważnym ICC. Neutralny import ma zachować wygląd pliku;
+   tolerancje transformacji ICC i podglądu GPU mierzyć oddzielnie.
+   Zgodność WYSIWYG podglądu RAW i eksportu sprawdzać przy tej samej
+   skali i przestrzeni, bez oczekiwania identyczności różnych metod
+   resamplingu. Dodać testy regresji dla CPU/GPU oraz Windows/MX.
+6. Zachować DW2 jako działającą bazę; zmiany robić na osobnej gałęzi DW3.
+   Plan poprawy wydajności JXL (jixel/libjxl) pozostaje aktualny,
+   ale niezależny od diagnozy kolorystyki.
+
+Status: propozycja zaakceptowana przez użytkownika, niezaimplementowana.
