@@ -190,6 +190,7 @@ pub(super) fn encode(
         settings.bits as usize == bits,
         "JPEG XL sample depth differs from the rendered pixels"
     );
+    let started = std::time::Instant::now();
     let encoder = Encoder::new()?;
     let enc = encoder.enc;
     // SAFETY: the C initializer initializes every used field; reserved bytes
@@ -286,6 +287,7 @@ pub(super) fn encode(
             } else {
                 encoder.check(status, "encoding")?;
                 bytes.truncate(used);
+                log::info!("JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, {} bytes, {:.3}s", settings.quality, settings.effort, settings.lossless, used, started.elapsed().as_secs_f64());
                 return Ok(bytes);
             }
         }
