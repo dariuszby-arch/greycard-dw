@@ -1,4 +1,13 @@
-# Greycard DW 0.14.1 — DW2 JPEG XL (potwierdzona baza)
+# Greycard DW 0.14.1 — DW3 (potwierdzona baza MX Linux)
+
+## Aktualny stan — 14.12.2026
+
+- Baza kodu DW3: commit `5e30760fa8d0d742804bea66f45ac28541173859`.
+- GitHub Actions #12: Windows i MX Linux zakończone sukcesem, w tym testy JPEG XL, zachowania edycji, neutralnych ustawień oraz odświeżania GUI.
+- Poprawiono błąd Rust E0308 w `deliver.rs` (przekazanie referencji `&state`).
+- Użytkownik potwierdził dotychczasowe testy praktyczne na MX Linux: „wszystko działa OK”. Szczegółowe wyniki poszczególnych funkcji i praktyczne testy Windows nie zostały jeszcze potwierdzone.
+- [Windows Portable ZIP](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49279994273/artifacts/16752244086) · [MX Linux AppImage](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49279994273/artifacts/16751648679) · [Kompilacja #12](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49279994273).
+- Pakiety CI mają termin ważności 14.03.2027.
 
 Zmodyfikowana wersja Greycard 0.14.1 autorstwa Jess Olmstead.
 Licencja programu: GPL-3.0-or-later. Źródło bazy:
