@@ -287,7 +287,7 @@ pub(super) fn encode(
             } else {
                 encoder.check(status, "encoding")?;
                 bytes.truncate(used);
-                log::info!("JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, {} bytes, {:.3}s", settings.quality, settings.effort, settings.lossless, used, started.elapsed().as_secs_f64());
+                tracing::info!("JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, {} bytes, {:.3}s", settings.quality, settings.effort, settings.lossless, used, started.elapsed().as_secs_f64());
                 return Ok(bytes);
             }
         }
