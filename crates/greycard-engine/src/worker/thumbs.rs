@@ -899,7 +899,20 @@ mod tests {
         assert!(green.rgb[1] > green.rgb[0]);
         let (again, hit) = read();
         assert!(hit);
-        assert_eq!(again.rgb, green.rgb);
+        assert_eq!((again.width, again.height), (green.width, green.height));
+        // The thumbnail cache stores JPEG, so its first read may differ
+        // from the fresh RGB by a rounding value. It must keep the new
+        // green image, and subsequent cache reads must be identical.
+        assert_eq!(again.rgb.len(), green.rgb.len());
+        assert!(
+            again
+                .rgb
+                .iter()
+                .zip(&green.rgb)
+                .all(|(a, b)| a.abs_diff(*b) <= 2),
+            "the cached thumbnail keeps the overwritten image"
+        );
+        assert_eq!(read().0.rgb, again.rgb);
         drop(cache);
         crate::testing::remove_dir_retry(&dir);
     }
