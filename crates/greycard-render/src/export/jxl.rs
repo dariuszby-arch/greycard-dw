@@ -152,7 +152,13 @@ fn structured(space: &Output) -> Result<JxlColorEncoding> {
     })
 }
 
-/// Encode finished integer samples, with no change of their color space.
+/// DW4 experiment: XYB only for lossy standard sRGB RGB. Keep the
+/// original encoding for lossless, grayscale, wider gamuts and custom ICC.
+fn use_original_profile(settings: &JxlSettings, grey: bool, space: &Output, original: bool) -> bool {
+    original || settings.lossless || grey || space.space() != Some(super::Space::Srgb)
+}
+
+/// Encode finished integer samples. GREYCARD_JXL_MODE=original restores DW3.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn encode(
     pixels: &Pixels,
@@ -165,7 +171,25 @@ pub(super) fn encode(
     exif: Option<&[u8]>,
     xmp: Option<&str>,
 ) -> Result<Vec<u8>> {
+    let original = std::env::var("GREYCARD_JXL_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("original"));
+    encode_with_mode(pixels, width, height, grey, settings, space, embed_profile, exif, xmp, original)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode_with_mode(
+    pixels: &Pixels,
+    width: u32,
+    height: u32,
+    grey: bool,
+    settings: &JxlSettings,
+    space: &Output,
+    embed_profile: bool,
+    exif: Option<&[u8]>,
+    xmp: Option<&str>,
+    original: bool,
+) -> Result<Vec<u8>> {
     let settings = settings.normalized();
+    let original_profile = use_original_profile(&settings, grey, space, original);
     let channels = if grey { 1 } else { 3 };
     let (data, len, data_type, bits) = match pixels {
         Pixels::Eight(p) => (p.as_ptr().cast::<c_void>(), p.len(), JxlDataType::Uint8, 8),
@@ -204,8 +228,8 @@ pub(super) fn encode(
         basic.ysize = height;
         basic.bits_per_sample = bits as u32;
         basic.num_color_channels = channels;
-        // Keep the original sample space, and the original ICC if requested.
-        basic.uses_original_profile = true.into();
+        // The original ICC still describes source colors, not internal XYB.
+        basic.uses_original_profile = original_profile.into();
         encoder.check(JxlEncoderSetBasicInfo(enc, &basic), "image information")?;
         if embed_profile {
             let icc = space.icc()?;
@@ -288,10 +312,12 @@ pub(super) fn encode(
                 encoder.check(status, "encoding")?;
                 bytes.truncate(used);
                 tracing::info!(
-                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, {} bytes, {:.3}s",
+                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, mode {}, distance {:.4}, {} bytes, {:.3}s",
                     settings.quality,
                     settings.effort,
                     settings.lossless,
+                    if original_profile { "original" } else { "XYB" },
+                    settings.distance(),
                     used,
                     started.elapsed().as_secs_f64()
                 );
@@ -306,6 +332,60 @@ mod tests {
     use super::super::{Metadata, Origin, Rendered, Settings, Space, write};
     use super::*;
     use image::ImageDecoder;
+
+    #[test]
+    fn dw4_xyb_mode_is_limited_to_lossy_srgb() {
+        let s = JxlSettings::default();
+        let srgb: Output = Space::Srgb.into();
+        assert!(!use_original_profile(&s, false, &srgb, false));
+        assert!(use_original_profile(&s, false, &srgb, true));
+        assert!(use_original_profile(&JxlSettings { lossless: true, ..s }, false, &srgb, false));
+        assert!(use_original_profile(&s, true, &srgb, false));
+        for space in [Space::AdobeRgb, Space::DisplayP3, Space::ProPhotoRgb, Space::Rec2020] {
+            assert!(use_original_profile(&s, false, &space.into(), false));
+        }
+    }
+
+    #[test]
+    fn dw4_xyb_and_original_encode_same_rgb16_with_metadata() {
+        greycard_core::picture::register_jxl();
+        let (w, h) = (128u32, 96u32);
+        let mut samples = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                samples.extend([
+                    (5000 + x * 400) as u16,
+                    (8000 + y * 450) as u16,
+                    (12000 + (x + y) * 150) as u16,
+                ]);
+            }
+        }
+        let p = Pixels::Sixteen(samples.clone());
+        let s = JxlSettings::default();
+        let dir = super::super::grey_tests::scratch("dw4-xyb-ab");
+        for original in [true, false] {
+            let bytes = encode_with_mode(&p, w, h, false, &s, &Space::Srgb.into(), true, None, Some("DW4 XMP test"), original).unwrap();
+            let img = jxl_oxide::JxlImage::read_with_defaults(std::io::Cursor::new(&bytes)).unwrap();
+            assert_eq!(img.image_header().metadata.bit_depth.bits_per_sample(), 16);
+            let mut decoder = image::ImageReader::new(std::io::Cursor::new(&bytes))
+                .with_guessed_format().unwrap().into_decoder().unwrap();
+            assert_eq!(decoder.dimensions(), (w, h));
+            assert!(decoder.icc_profile().unwrap().is_some());
+            assert_eq!(decoder.xmp_metadata().unwrap().as_deref(), Some(b"DW4 XMP test".as_slice()));
+            let back = image::DynamicImage::from_decoder(decoder).unwrap().to_rgb16();
+            let mae = back.as_raw().iter().zip(&samples)
+                .map(|(&a, &b)| f64::from(a.abs_diff(b))).sum::<f64>() / samples.len() as f64;
+            // Broad sanity bound for the lossy color pipeline, not a quality ranking.
+            assert!(mae < 3000.0, "original={original}: MAE {mae}");
+            let path = dir.join(format!("mode-{original}.jxl"));
+            std::fs::write(&path, &bytes).unwrap();
+            let opened = greycard_core::picture::decode_picture_path(&path).unwrap();
+            assert_eq!(opened.bits, 16);
+            assert!(opened.image.data.iter().all(|v| v.is_finite()));
+            println!("DW4 original={original}: {} bytes, MAE {mae}", bytes.len());
+        }
+        greycard_core::testing::remove_dir_retry(&dir);
+    }
 
     #[test]
     fn quality_and_effort_are_independent_and_lossless_is_explicit() {
