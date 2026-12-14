@@ -30,6 +30,8 @@ jobs:
         toolchain: 1.98.0
     - name: JPEG XL native tests
       run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
+    - name: JPEG XL editor and filmstrip regression
+      run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
     - name: Build Windows
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -82,6 +84,8 @@ jobs:
         toolchain: 1.98.0
     - name: JPEG XL native tests
       run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
+    - name: JPEG XL editor and filmstrip regression
+      run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
     - name: Build for MX 23
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -115,6 +119,7 @@ jobs:
   push:
     branches:
     - main
+    - fix/dw2-jxl-read
     paths:
     - 'crates/**'
     - 'scripts/**'
