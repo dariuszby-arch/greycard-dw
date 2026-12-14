@@ -1,6 +1,37 @@
-# DW4 — eksperymentalny zapis JPEG XL
+# Greycard DW 0.14.1-dw4 — sprawdzona baza MX Linux
 
-Domyślnie XYB dla stratnego RGB sRGB. Tryb DW3: `GREYCARD_JXL_MODE=original`. Bezstratny, szarość, szeroki gamut i własne ICC pozostają bez zmian. Log `JPEG XL encode:` pokazuje tryb, distance, rozmiar i czas. Porównuj eksport tego samego obrazu z identycznymi edycjami, 95%, effort 7, 16 bit, sRGB. Testy jakości i wydajności na sprzęcie użytkownika jeszcze niepotwierdzone. Poniżej historyczna dokumentacja DW3.
+## Stan 14.12.2026
+
+- Kod sprawdzonej kompilacji: `f87e53674ac250a804779f84ee9bb57d0300d9a5`; GitHub Actions #14: wszystkie etapy Windows i MX Linux zakończone sukcesem.
+- Użytkownik potwierdził na MX Linux prawidłową kolorystykę i wizualnie identyczny histogram po eksporcie oraz ponownym otwarciu zdjęcia. Wynik nie oznacza bezstratności pikselowej ani matematycznej identyczności histogramów.
+- Domyślne kodowanie XYB wyłącznie dla stratnego RGB sRGB; jakość 95%, Effort 7, 16 bitów/kanał. Kompresja bezstratna, szarość, szeroki gamut i własne ICC pozostają na dotychczasowej ścieżce. EXIF/XMP/ICC nadal obsługiwane; testy regresji CI przeszły. Pełna praktyczna weryfikacja metadanych i Windows pozostaje do wykonania.
+- Tryb porównawczy DW3: `GREYCARD_JXL_MODE=original`. Log `JPEG XL encode:` zawiera tryb, distance, rozmiar i czas.
+- Użytkownik akceptuje uzyskaną szybkość. **Nie prowadzić dalszej optymalizacji kodera ani GPU w Greycard bez konkretnej potrzeby i zgody użytkownika.** DW4 stanowi bazę dalszych zmian funkcjonalnych; osobny projekt JPEG-XL GPU DW pozostaje niezależny.
+
+### Pomiary na MX Linux (GTX 1050, 2 GiB VRAM)
+
+Obraz `obraz24.tif`, 6016 × 4016, RGB 16-bit, sRGB, jakość 95%, Effort 7; kompresja na CPU. DW4: XYB, distance 0.5500.
+
+| Pomiar | DW3 | DW4 próba 1 | DW4 próba 2 | DW4 średnia |
+|---|---:|---:|---:|---:|
+| Przygotowanie obrazu [s] | 6.160 | 4.370 | 4.300 | 4.335 |
+| Kodowanie JXL [s] | 9.035 | 3.394 | 3.381 | 3.3875 |
+| Cały eksport [s] | 15.320 | 7.770 | 7.680 | 7.725 |
+| Plik [B] | 24047423 | 7101064 | 7101064 | 7101064 |
+
+Zaobserwowane przyspieszenie kodowania ~2.67×, eksportu ~1.98×, plik mniejszy o ~70.47%. DW3 miał zmianę suwaka przed eksportem, dlatego nie jest to kontrolowany test identycznych pikseli; wyniki nie izolują wpływu samej zmiany XYB. Zgodność barw i histogramu to ocena użytkownika dla testowanego zdjęcia. Nie potwierdzono poprawy wszystkich przestrzeni barwnych ani wszystkich obrazów.
+
+### Pobieranie DW4
+
+- [MX Linux AppImage](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49341161153/artifacts/16790668105)
+- [Windows Portable ZIP](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49341161153/artifacts/16796395688)
+- [Kompilacja #14](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49341161153)
+
+Artefakty CI wygasają 14.03.2027. Zachować lokalne kopie pakietów. Poprzedni kod DW3 pozostaje w historii Git i na gałęzi `feat/dw3-neutral-open`.
+
+---
+
+## Dokumentacja historyczna DW3
 
 # Greycard DW 0.14.1 — DW3 (potwierdzona baza MX Linux)
 
