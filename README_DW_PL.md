@@ -1,3 +1,7 @@
+# DW4 — eksperymentalny zapis JPEG XL
+
+Domyślnie XYB dla stratnego RGB sRGB. Tryb DW3: `GREYCARD_JXL_MODE=original`. Bezstratny, szarość, szeroki gamut i własne ICC pozostają bez zmian. Log `JPEG XL encode:` pokazuje tryb, distance, rozmiar i czas. Porównuj eksport tego samego obrazu z identycznymi edycjami, 95%, effort 7, 16 bit, sRGB. Testy jakości i wydajności na sprzęcie użytkownika jeszcze niepotwierdzone. Poniżej historyczna dokumentacja DW3.
+
 # Greycard DW 0.14.1 — DW3 (potwierdzona baza MX Linux)
 
 ## Aktualny stan — 14.12.2026
