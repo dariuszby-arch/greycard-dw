@@ -28,7 +28,9 @@ const _: () = assert!(THUMB_RECIPE < 0x100 && PICTURE_STEP < 0x80);
 /// kept under: [`THUMB_RECIPE`] for a raw, with [`PICTURE_STEP`] over
 /// it for a picture.
 pub fn thumb_recipe(path: &std::path::Path) -> u16 {
-    if is_picture_path(path) {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jxl")) {
+        THUMB_RECIPE | 2 << 8
+    } else if is_picture_path(path) {
         THUMB_RECIPE | PICTURE_STEP << 8
     } else {
         THUMB_RECIPE
@@ -269,6 +271,11 @@ pub fn cut_to_camera(
 /// downscaled.
 pub fn thumbnail(path: &std::path::Path, size: u32) -> anyhow::Result<(u32, u32, Vec<u8>)> {
     let size = size.max(1) as usize;
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jxl")) {
+        let (decoded, icc) = greycard_core::picture::jxl_samples_path(path)?;
+        let to_srgb = greycard_core::picture::ToSrgb::of_profile(Some(&icc))?;
+        return Ok(picture_thumbnail(&decoded, &to_srgb, greycard_core::raw::Orientation::Normal, size));
+    }
     if is_picture_path(path) {
         // The picture itself, taken to sRGB by its embedded profile.
         // The tag and the profile are the picture module's to read,
@@ -775,6 +782,30 @@ mod tests {
         let got = middles(w, h, &rgb);
         assert_near(got, srgb, 1, "linear.tif against sRGB's");
         assert_near(got, as_developed(&floats), 1, "linear.tif as developed");
+        crate::testing::remove_dir_retry(&dir);
+    }
+
+    #[test]
+    fn dw_jxl_thumbnail_and_editor_read() {
+        use greycard_render::export::{self, Format, JxlSettings, Origin, Pixels, Rendered, Settings};
+        let dir = crate::testing::scratch_dir("dw-jxl-read");
+        for bits in [8, 16] {
+            for lossless in [true, false] {
+                let path = dir.join(format!("read-{bits}-{lossless}.jxl"));
+                let pixels = if bits == 8 {
+                    Pixels::Eight(patches(Space::Srgb, 255.0).into_iter().map(|v| v as u8).collect())
+                } else {
+                    Pixels::Sixteen(patches(Space::Srgb, 65535.0).into_iter().map(|v| v as u16).collect())
+                };
+                let rendered = Rendered { width: SIDE * 3, height: SIDE, pixels, picture: None };
+                let settings = Settings { format: Format::Jxl, jxl: JxlSettings { bits, lossless, effort: 3, ..Default::default() }, ..Default::default() };
+                export::write(&rendered, &settings, &path, None, &Origin::default()).unwrap();
+                let (w, h, rgb) = thumbnail(&path, SMALL).unwrap();
+                assert_eq!((w, h), (SMALL, SMALL / 3));
+                assert_near(middles(w, h, &rgb), PATCHES, if lossless { 2 } else { 20 }, "JXL thumbnail");
+                assert_near(as_developed(&path), PATCHES, if lossless { 2 } else { 20 }, "JXL editor");
+            }
+        }
         crate::testing::remove_dir_retry(&dir);
     }
 
