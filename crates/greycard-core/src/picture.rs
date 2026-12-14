@@ -119,6 +119,11 @@ pub const EXTENSIONS: [&str; 9] = [
 /// Make JPEG XL available to the shared picture reader and format detection.
 mod jxl;
 
+/// JPEG XL input interpretation used by thumbnail and develop keys.
+/// 3: retain the original RGB/grey ICC profile (DW3), rather than a
+/// generated equivalent. Other input formats keep their cache keys.
+pub const JXL_DECODE: u16 = 3;
+
 pub fn register_jxl() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(jxl::register);

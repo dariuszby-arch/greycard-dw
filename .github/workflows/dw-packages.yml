@@ -32,6 +32,16 @@ jobs:
       run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
+    - name: Preserve saved edits and RAW defaults
+      run: |
+        cargo test --locked --release -p greycard-edit --lib dw3_ -- --nocapture
+        cargo test --locked --release -p greycard-edit-io --lib dw3_ -- --nocapture
+        cargo test --locked --release -p greycard-engine --lib dw3_ -- --nocapture
+        cargo test --locked --release -p greycard-library --lib dw3_ -- --nocapture
+    - name: Saved edits and export refresh in the GUI
+      env:
+        CARGO_BUILD_JOBS: '1'
+      run: cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build Windows
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -86,6 +96,16 @@ jobs:
       run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
+    - name: Preserve saved edits and RAW defaults
+      run: |
+        cargo test --locked --release -p greycard-edit --lib dw3_ -- --nocapture
+        cargo test --locked --release -p greycard-edit-io --lib dw3_ -- --nocapture
+        cargo test --locked --release -p greycard-engine --lib dw3_ -- --nocapture
+        cargo test --locked --release -p greycard-library --lib dw3_ -- --nocapture
+    - name: Saved edits and export refresh in the GUI
+      env:
+        CARGO_BUILD_JOBS: '1'
+      run: cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build for MX 23
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -108,8 +128,8 @@ jobs:
         chmod +x appimagetool runtime
         cd ../..
         python3 scripts/package-dw.py --platform mx --binaries target/release --runtime target/dw-runtime/onnxruntime-linux-x64-1.28.0/lib
-        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw1_MX_Linux_x86_64.AppImage
-        dist-dw/Greycard_DW_0.14.1-dw1_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
+        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw3_MX_Linux_x86_64.AppImage
+        dist-dw/Greycard_DW_0.14.1-dw3_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: Greycard-DW-MX
@@ -120,6 +140,7 @@ jobs:
     branches:
     - main
     - fix/dw2-jxl-read
+    - feat/dw3-neutral-open
     paths:
     - 'crates/**'
     - 'scripts/**'

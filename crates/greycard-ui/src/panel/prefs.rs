@@ -462,6 +462,17 @@ pub(crate) fn lens_on_new_changed(st: &mut State, app: &App) {
     }
 }
 
+/// Only future reads of unedited rendered images take this choice.
+/// In particular, do not reset the frame on screen, its history, its
+/// versions, or a RAW's develop when the switch changes.
+pub(crate) fn neutral_pictures_changed(st: &mut State, app: &App) {
+    let on = app.get_neutral_pictures();
+    st.window.neutral_pictures = on;
+    keep(st, |s| s.shared.neutral_pictures = on);
+    crate::panel::browser::neighbors_moved(st);
+    tracing::info!("neutral opening of new rendered images: {on}");
+}
+
 /// The settings' cap in megabytes as bytes, a number too large for
 /// that being as good as no cap at all.
 pub(crate) fn cap_bytes(mb: u64) -> u64 {
@@ -1073,6 +1084,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             app.set_jpegs_apart(st.views.jpegs_apart);
             app.set_crop_start(st.develop.crop_start.name().into());
             app.set_lens_on_new(st.window.lens_on_new);
+            app.set_neutral_pictures(st.window.neutral_pictures);
             app.set_settings_author(st.window.author.as_str().into());
             app.set_settings_copyright(st.window.copyright.as_str().into());
             crate::panel::retouch::show_patches(&st, &st.develop.edit, &app);
@@ -1229,6 +1241,14 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
         app.on_lens_on_new_changed(move || {
             if let Some(app) = app_weak.upgrade() {
                 lens_on_new_changed(&mut state.borrow_mut(), &app);
+            }
+        });
+    }
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_neutral_pictures_changed(move || {
+            if let Some(app) = app_weak.upgrade() {
+                neutral_pictures_changed(&mut state.borrow_mut(), &app);
             }
         });
     }

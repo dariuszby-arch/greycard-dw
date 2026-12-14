@@ -843,6 +843,7 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
         st.window.xmp_sidecars = xmp_sidecars;
         st.window.placement = placement;
         st.window.lens_on_new = remembered.shared.lens_on_new;
+        st.window.neutral_pictures = remembered.shared.neutral_pictures;
         st.window.author = remembered.shared.author.clone();
         st.window.copyright = remembered.shared.copyright.clone();
         // The fields as the file has them, so a close of the sheet
@@ -2697,6 +2698,7 @@ fn merged(
                 sidecars_in_folder,
                 jpegs_apart,
                 lens_on_new,
+                neutral_pictures,
                 author,
                 copyright,
                 models_folder,
@@ -2792,6 +2794,7 @@ fn merged(
     settings.shared.sidecars_in_folder = sidecars_in_folder;
     settings.shared.jpegs_apart = jpegs_apart;
     settings.shared.lens_on_new = lens_on_new;
+    settings.shared.neutral_pictures = neutral_pictures;
     settings.shared.author = author;
     settings.shared.copyright = copyright;
     settings.shared.models_folder = models_folder;
@@ -3068,6 +3071,7 @@ pub(crate) fn remember(app: &App) -> settings::Settings {
             jpegs_apart: false,
             // As the Settings sheet's switch is flipped.
             lens_on_new: true,
+            neutral_pictures: true,
             last_file: String::new(),
             // Kept as the sheet's fields take them: the caller keeps
             // the file's.

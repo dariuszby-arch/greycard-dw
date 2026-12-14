@@ -309,7 +309,21 @@ pub fn dng_decode_key(key: u64, dng: bool) -> u64 {
 /// file at `path` may need it: the decode's part of a picture's key.
 pub fn decode_key(key: u64, path: &std::path::Path) -> u64 {
     let key = headroom_key(key, greycard_core::decode::may_have_headroom(path));
-    dng_decode_key(key, greycard_core::decode::may_be_dng(path))
+    let key = dng_decode_key(key, greycard_core::decode::may_be_dng(path));
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
+    {
+        return key;
+    }
+    // A changed JXL input profile must also invalidate edited previews
+    // and learned masks. Leave every RAW and other picture's key intact.
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"greycard jxl decode\0");
+    hasher.update(&key.to_le_bytes());
+    hasher.update(&greycard_core::picture::JXL_DECODE.to_le_bytes());
+    let hash = hasher.finalize();
+    u64::from_le_bytes(hash.as_bytes()[..8].try_into().expect("eight bytes"))
 }
 
 /// A file the develop of an edit reads outside the sidecar, as the key
@@ -484,6 +498,25 @@ impl Edit {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dw3_jxl_decode_rekeys_only_jxl_and_keeps_raw_keys() {
+        use std::path::Path;
+        let key = 12345678;
+        for path in ["image.RW2", "image.DNG", "image.jpg", "image.tif"] {
+            let path = Path::new(path);
+            let before = super::dng_decode_key(
+                super::headroom_key(key, greycard_core::decode::may_have_headroom(path)),
+                greycard_core::decode::may_be_dng(path),
+            );
+            assert_eq!(super::decode_key(key, path), before);
+        }
+        assert_ne!(super::decode_key(key, Path::new("image.jxl")), key);
+        assert_eq!(
+            super::decode_key(key, Path::new("image.JXL")),
+            super::decode_key(key, Path::new("image.jxl"))
+        );
+    }
+
     /// A new process renders differently, so the pictures kept under
     /// the old one must be made again: raising [`crate::PROCESS`]
     /// without the key fails here. One re-keyed by the DNG decode names

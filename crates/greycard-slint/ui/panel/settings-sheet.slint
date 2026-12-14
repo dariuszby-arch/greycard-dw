@@ -198,6 +198,8 @@ export component SettingsSheet inherits Rectangle {
     /// sidecar already written keeps its own.
     in-out property <bool> lens-on-new;
     callback lens-on-new-changed();
+    in-out property <bool> neutral-pictures;
+    callback neutral-pictures-changed();
     in-out property <string> fill-choice;
     in property <[string]> fill-why-not;
     callback fill-chosen(string);
@@ -1164,6 +1166,20 @@ export component SettingsSheet inherits Rectangle {
                                     label: @tr("Lens corrections on new edits");
                                     checked <=> root.lens-on-new;
                                     toggled => { root.lens-on-new-changed(); }
+                                }
+                                VerticalLayout {
+                                    spacing: Theme.space-1;
+                                    neutral-pictures-toggle := Toggle {
+                                        label: @tr("Neutral opening of rendered images");
+                                        checked <=> root.neutral-pictures;
+                                        toggled => { root.neutral-pictures-changed(); }
+                                    }
+                                    Text {
+                                        text: @tr("New TIFF, JPEG XL, JPEG and PNG edits start without extra sharpening or lens corrections. The file's appearance, ICC profile, RAW development and saved edits are preserved. Applies to new edits; restart to apply it to images already opened.");
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-muted;
+                                        wrap: word-wrap;
+                                    }
                                 }
                                 VerticalLayout {
                                     spacing: Theme.space-1;

@@ -19,6 +19,7 @@ pub(crate) mod edit;
 pub(crate) mod edit_in;
 pub(crate) mod export_profiles;
 pub(crate) mod export_queue;
+pub(crate) mod export_refresh;
 pub(crate) mod go_to_folder;
 pub(crate) mod handed;
 pub(crate) mod history;

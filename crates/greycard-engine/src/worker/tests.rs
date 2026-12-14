@@ -10268,7 +10268,10 @@ fn a_neighbor_never_developed_is_read_first_as_the_lens_switch_says() {
     let lens = |path: &std::path::Path, on: bool| {
         let mut n = read_first_at(path, None, Side::Next);
         if let Some(first) = n.read_first.as_mut() {
-            first.fresh = greycard_edit_io::on_disk::Fresh { lens: on };
+            first.fresh = greycard_edit_io::on_disk::Fresh {
+                lens: on,
+                ..Default::default()
+            };
         }
         match peek(&n, &|| false) {
             Peeked::Ready(ready) => ready.edit.lens.enabled,

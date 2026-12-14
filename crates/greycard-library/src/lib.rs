@@ -724,6 +724,13 @@ pub fn is_default_edit(edit: &greycard_edit::Edit, raw: &Path, iso: Option<Optio
     if greycard_core::picture::is_picture_path(raw) {
         greycard_edit::Edit::picture_defaults()
             .into_iter()
+            // The explicitly neutral start of a new rendered image.
+            // Keep the historical defaults used by schema migrations
+            // separate, so existing RAW development never changes.
+            .chain([
+                greycard_edit::Edit::for_picture_neutral(),
+                greycard_edit::Edit::for_picture_neutral().with_iterations_left_out(),
+            ])
             .any(untouched)
     } else {
         greycard_edit::Edit::raw_defaults()
@@ -3297,6 +3304,27 @@ fn row_meta(row: &rusqlite::Row<'_>, from: usize) -> rusqlite::Result<RowMeta> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dw3_neutral_start_keeps_saved_corrections_marked_as_edits() {
+        use greycard_edit::Edit;
+        let picture = std::path::Path::new("photo.jxl");
+        let neutral = Edit::for_picture_neutral();
+        assert!(super::is_default_edit(&neutral, picture, None));
+        let mut edited = neutral;
+        edited.light.exposure = 0.75;
+        edited.output_sharpen.enabled = true;
+        edited.output_sharpen.amount = 0.8;
+        assert!(!super::is_default_edit(&edited, picture, None));
+        // A saved picture with capture/lens corrections enabled must
+        // keep its edited thumbnail, even at their default amounts.
+        assert!(!super::is_default_edit(&Edit::default(), picture, None));
+        assert!(super::is_default_edit(
+            &Edit::default(),
+            std::path::Path::new("photo.RW2"),
+            None
+        ));
+    }
+
     use super::*;
 
     /// A phone's frame at its start, its own render on, is no develop;

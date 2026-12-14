@@ -88,7 +88,10 @@ fn a_list_read_out_across_the_lens_switch_lands_as_it_says_now() {
         Held {
             sidecar: greycard_edit_io::on_disk::fresh_sidecar(
                 &files[1],
-                greycard_edit_io::on_disk::Fresh { lens: true },
+                greycard_edit_io::on_disk::Fresh {
+                    lens: true,
+                    ..Default::default()
+                },
             ),
             from_row: rows::FromRow::read(),
             id: None,

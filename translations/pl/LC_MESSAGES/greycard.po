@@ -10063,3 +10063,11 @@ msgstr "Jakość (%)"
 #: crates/greycard-slint/ui/panel/deliver.slint
 msgid "Bit depth"
 msgstr "Głębia bitowa"
+
+#: crates/greycard-slint/ui/panel/settings-sheet.slint
+msgid "Neutral opening of rendered images"
+msgstr "Neutralny odczyt obrazów innych niż RAW"
+
+#: crates/greycard-slint/ui/panel/settings-sheet.slint
+msgid "New TIFF, JPEG XL, JPEG and PNG edits start without extra sharpening or lens corrections. The file's appearance, ICC profile, RAW development and saved edits are preserved. Applies to new edits; restart to apply it to images already opened."
+msgstr "Nowe edycje TIFF, JPEG XL, JPEG i PNG zaczynają się bez dodatkowego wyostrzania i korekcji obiektywu. Wygląd pliku, profil ICC, wywołanie RAW oraz zapisane edycje zostają zachowane. Opcja dotyczy nowych edycji; uruchom program ponownie, aby objęła obrazy już otwarte."

@@ -3178,6 +3178,8 @@ export component App inherits Window {
     // starts with the lens section on.
     in-out property <bool> lens-on-new: true;
     callback lens-on-new-changed();
+    in-out property <bool> neutral-pictures: true;
+    callback neutral-pictures-changed();
     // The Settings sheet's scale row (`window_fit::scale`): the
     // interface's scale as typed and as taken, the one this window
     // started at, and whether SLINT_SCALE_FACTOR, set by hand,
@@ -7539,6 +7541,8 @@ export component App inherits Window {
         crop-start-changed => { root.crop-start-changed(); }
         lens-on-new <=> root.lens-on-new;
         lens-on-new-changed => { root.lens-on-new-changed(); }
+        neutral-pictures <=> root.neutral-pictures;
+        neutral-pictures-changed => { root.neutral-pictures-changed(); }
         fill-choice <=> root.fill-choice;
         fill-why-not: root.fill-why-not;
         fill-chosen(c) => { root.fill-chosen(c); }

@@ -2517,6 +2517,7 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 xmp_sidecars: _,
                 placement: _,
                 lens_on_new: _,
+                neutral_pictures: _,
                 author: _,
                 copyright: _,
                 deletes_allowed: _,

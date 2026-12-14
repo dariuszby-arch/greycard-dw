@@ -1986,6 +1986,7 @@ pub(crate) fn deliver(app: &App, outcome: Outcome) {
                         set.preset.clone(),
                         proof,
                     );
+                    crate::panel::export_refresh::written(state, app, &source, &path);
                 }
                 queue::Done::Skipped { path } => {
                     tracing::warn!("skipped {at}: {} is there already", path.display());

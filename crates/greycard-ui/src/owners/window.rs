@@ -23,6 +23,9 @@ pub(crate) struct Window {
     /// `settings.lens_on_new`, as the Settings sheet's switch flips
     /// it. A sidecar already written keeps its own.
     pub(crate) lens_on_new: bool,
+    /// Only the starting edit of an unedited rendered image. Saved
+    /// development, including a RAW's, is always read as written.
+    pub(crate) neutral_pictures: bool,
     /// The author and copyright every export carries, over the
     /// camera's: `settings.author` and `settings.copyright`, as the
     /// Settings sheet's fields last took them. Empty for none.
@@ -62,6 +65,7 @@ impl Window {
     pub(crate) fn fresh(&self) -> greycard_edit_io::on_disk::Fresh {
         greycard_edit_io::on_disk::Fresh {
             lens: self.lens_on_new,
+            neutral_pictures: self.neutral_pictures,
         }
     }
 }

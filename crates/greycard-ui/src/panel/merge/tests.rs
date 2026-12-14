@@ -43,7 +43,10 @@ fn a_merge_that_went_without_the_tier_says_why() {
 /// rating and no state (§724), and its own when one is recorded.
 #[test]
 fn a_frame_merged_unread_starts_as_the_setting_says() {
-    let off = Fresh { lens: false };
+    let off = Fresh {
+        lens: false,
+        ..Default::default()
+    };
     let none = Path::new("/nowhere/IMG_0001.CR3");
     assert!(!edit_on_disk(none, true, off).unwrap().lens.enabled);
     assert!(!edit_on_disk(none, false, off).unwrap().lens.enabled);

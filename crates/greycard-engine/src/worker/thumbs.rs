@@ -22,14 +22,19 @@ pub const THUMB_RECIPE: u16 = 5;
 /// space wider than sRGB was shown as if in sRGB.
 pub const PICTURE_STEP: u16 = 1;
 
-const _: () = assert!(THUMB_RECIPE < 0x100 && PICTURE_STEP < 0x80);
+const _: () = assert!(
+    THUMB_RECIPE < 0x100 && PICTURE_STEP < 0x80 && greycard_core::picture::JXL_DECODE < 0x80
+);
 
 /// The recipe the file at `path`'s thumbnails and local preview are
 /// kept under: [`THUMB_RECIPE`] for a raw, with [`PICTURE_STEP`] over
 /// it for a picture.
 pub fn thumb_recipe(path: &std::path::Path) -> u16 {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jxl")) {
-        THUMB_RECIPE | 2 << 8
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
+    {
+        THUMB_RECIPE | greycard_core::picture::JXL_DECODE << 8
     } else if is_picture_path(path) {
         THUMB_RECIPE | PICTURE_STEP << 8
     } else {
@@ -271,10 +276,18 @@ pub fn cut_to_camera(
 /// downscaled.
 pub fn thumbnail(path: &std::path::Path, size: u32) -> anyhow::Result<(u32, u32, Vec<u8>)> {
     let size = size.max(1) as usize;
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jxl")) {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
+    {
         let (decoded, icc) = greycard_core::picture::jxl_samples_path(path)?;
         let to_srgb = greycard_core::picture::ToSrgb::of_profile(Some(&icc))?;
-        return Ok(picture_thumbnail(&decoded, &to_srgb, greycard_core::raw::Orientation::Normal, size));
+        return Ok(picture_thumbnail(
+            &decoded,
+            &to_srgb,
+            greycard_core::raw::Orientation::Normal,
+            size,
+        ));
     }
     if is_picture_path(path) {
         // The picture itself, taken to sRGB by its embedded profile.
@@ -787,25 +800,107 @@ mod tests {
 
     #[test]
     fn dw_jxl_thumbnail_and_editor_read() {
-        use greycard_render::export::{self, Format, JxlSettings, Origin, Pixels, Rendered, Settings};
+        use greycard_render::export::{
+            self, Format, JxlSettings, Origin, Pixels, Rendered, Settings,
+        };
         let dir = crate::testing::scratch_dir("dw-jxl-read");
         for bits in [8, 16] {
             for lossless in [true, false] {
                 let path = dir.join(format!("read-{bits}-{lossless}.jxl"));
                 let pixels = if bits == 8 {
-                    Pixels::Eight(patches(Space::Srgb, 255.0).into_iter().map(|v| v as u8).collect())
+                    Pixels::Eight(
+                        patches(Space::Srgb, 255.0)
+                            .into_iter()
+                            .map(|v| v as u8)
+                            .collect(),
+                    )
                 } else {
-                    Pixels::Sixteen(patches(Space::Srgb, 65535.0).into_iter().map(|v| v as u16).collect())
+                    Pixels::Sixteen(
+                        patches(Space::Srgb, 65535.0)
+                            .into_iter()
+                            .map(|v| v as u16)
+                            .collect(),
+                    )
                 };
-                let rendered = Rendered { width: SIDE * 3, height: SIDE, pixels, picture: None };
-                let settings = Settings { format: Format::Jxl, jxl: JxlSettings { bits, lossless, effort: 3, ..Default::default() }, ..Default::default() };
+                let rendered = Rendered {
+                    width: SIDE * 3,
+                    height: SIDE,
+                    pixels,
+                    picture: None,
+                };
+                let settings = Settings {
+                    format: Format::Jxl,
+                    jxl: JxlSettings {
+                        bits,
+                        lossless,
+                        effort: 3,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
                 export::write(&rendered, &settings, &path, None, &Origin::default()).unwrap();
                 let (w, h, rgb) = thumbnail(&path, SMALL).unwrap();
                 assert_eq!((w, h), (SMALL, SMALL / 3));
-                assert_near(middles(w, h, &rgb), PATCHES, if lossless { 2 } else { 20 }, "JXL thumbnail");
-                assert_near(as_developed(&path), PATCHES, if lossless { 2 } else { 20 }, "JXL editor");
+                assert_near(
+                    middles(w, h, &rgb),
+                    PATCHES,
+                    if lossless { 2 } else { 20 },
+                    "JXL thumbnail",
+                );
+                assert_near(
+                    as_developed(&path),
+                    PATCHES,
+                    if lossless { 2 } else { 20 },
+                    "JXL editor",
+                );
             }
         }
+        crate::testing::remove_dir_retry(&dir);
+    }
+
+    #[test]
+    fn dw3_jxl_cached_thumbnail_refreshes_after_overwrite() {
+        use greycard_render::export::{
+            self, Format, JxlSettings, Origin, Pixels, Rendered, Settings,
+        };
+        let dir = crate::testing::scratch_dir("dw3-jxl-overwrite");
+        let path = dir.join("result.jxl");
+        let cache: ThumbCache = Arc::new(Mutex::new(Some(Thumbs::at(dir.join("cache"), 8 << 20))));
+        let frame = Frame::file(&path);
+        let settings = Settings {
+            format: Format::Jxl,
+            jxl: JxlSettings {
+                lossless: true,
+                effort: 1,
+                bits: 16,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let write_color = |color: [u16; 3]| {
+            let rendered = Rendered {
+                width: 48,
+                height: 24,
+                pixels: Pixels::Sixteen(color.repeat(48 * 24)),
+                picture: None,
+            };
+            export::write(&rendered, &settings, &path, None, &Origin::default()).unwrap();
+        };
+        let read = || cached_thumbnail_noting(&cache, None, None, &frame, 12, thumbnail).unwrap();
+        write_color([60000, 3000, 1000]);
+        let (red, hit) = read();
+        assert!(!hit);
+        assert!(read().1, "the first thumbnail is cached");
+        write_color([1000, 60000, 3000]);
+        let (green, hit) = read();
+        assert!(!hit, "the old JXL thumbnail is not reused");
+        assert_ne!(red.rgb, green.rgb);
+        assert!(red.rgb[0] > red.rgb[1]);
+        assert!(green.rgb[1] > green.rgb[0]);
+        let (again, hit) = read();
+        assert!(hit);
+        assert_eq!(again.rgb, green.rgb);
+        drop(cache);
         crate::testing::remove_dir_retry(&dir);
     }
 

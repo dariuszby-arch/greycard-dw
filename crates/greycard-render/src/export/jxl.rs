@@ -287,7 +287,14 @@ pub(super) fn encode(
             } else {
                 encoder.check(status, "encoding")?;
                 bytes.truncate(used);
-                tracing::info!("JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, {} bytes, {:.3}s", settings.quality, settings.effort, settings.lossless, used, started.elapsed().as_secs_f64());
+                tracing::info!(
+                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, {} bytes, {:.3}s",
+                    settings.quality,
+                    settings.effort,
+                    settings.lossless,
+                    used,
+                    started.elapsed().as_secs_f64()
+                );
                 return Ok(bytes);
             }
         }
@@ -329,6 +336,142 @@ mod tests {
         }
         assert_eq!(JxlSettings::default().quality, 95);
         assert_eq!(JxlSettings::default().bits, 16);
+    }
+
+    #[test]
+    fn dw3_tiff_and_jxl_keep_baked_edits_and_icc_on_neutral_open() {
+        use super::super::{Format, Sharpen, render};
+        use crate::finish::Source;
+        use greycard_core::image::WorkingImage;
+        use greycard_edit::{Edit, NoStores};
+        greycard_core::picture::register_jxl();
+        let (w, h) = (48, 16);
+        let mut image = WorkingImage::new(w, h);
+        for (i, px) in image.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            let t = (i % w) as f32 / (w - 1) as f32;
+            *px = [0.08 + 0.2 * t, 0.1 + 0.15 * t, 0.12 + 0.1 * t];
+        }
+        let mut edited = Edit::default();
+        edited.light.exposure = 0.7;
+        edited.light.tone.contrast = 1.15;
+        edited.color.saturation = 0.1;
+        edited.output_sharpen.amount = 0.8;
+        let dir = super::super::grey_tests::scratch("dw3-tiff-jxl-neutral");
+        for space in [
+            Space::Srgb,
+            Space::AdobeRgb,
+            Space::DisplayP3,
+            Space::ProPhotoRgb,
+            Space::Rec2020,
+        ] {
+            let settings = Settings {
+                format: Format::Tiff,
+                space: space.into(),
+                sharpen: Sharpen::Off,
+                jxl: JxlSettings {
+                    lossless: true,
+                    effort: 1,
+                    bits: 16,
+                    ..Default::default()
+                },
+                ..Settings::default()
+            };
+            let at = |edit: &Edit, source: Source| {
+                render(
+                    &image,
+                    edit,
+                    &NoStores,
+                    (w as u32, h as u32),
+                    &settings,
+                    &Default::default(),
+                    1.0,
+                    None,
+                    source,
+                    None,
+                    None,
+                )
+            };
+            let baked = at(&edited, Source::SCENE);
+            let plain = at(&Edit::default(), Source::SCENE);
+            let Pixels::Sixteen(want) = &baked.pixels else {
+                panic!("16-bit")
+            };
+            let Pixels::Sixteen(plain) = &plain.pixels else {
+                panic!("16-bit")
+            };
+            assert_ne!(want, plain, "the RAW edits were actually rendered");
+            let mut opened = Vec::new();
+            for format in [Format::Tiff, Format::Jxl] {
+                let settings = Settings {
+                    format,
+                    ..settings.clone()
+                };
+                let path = dir.join(format!("{}.{}", space.name(), format.extension()));
+                write(&baked, &settings, &path, None, &Origin::default()).unwrap();
+                let mut decoder = image::ImageReader::open(&path)
+                    .unwrap()
+                    .into_decoder()
+                    .unwrap();
+                let expected_icc = space.icc().unwrap();
+                if format == Format::Tiff {
+                    // The image crate may omit a small TIFF's large
+                    // ICC tag. Greycard reads that tag separately.
+                    let bytes = std::fs::read(&path).unwrap();
+                    assert!(bytes.windows(expected_icc.len()).any(|p| p == expected_icc));
+                } else {
+                    assert_eq!(decoder.icc_profile().unwrap(), Some(expected_icc));
+                }
+                let raw = image::DynamicImage::from_decoder(decoder)
+                    .unwrap()
+                    .to_rgb16();
+                assert_eq!(
+                    raw.as_raw(),
+                    want,
+                    "both formats keep the same edited 16-bit samples"
+                );
+                opened.push(greycard_core::picture::decode_picture_path(&path).unwrap());
+            }
+            assert_eq!(
+                opened[0].image.data,
+                opened[1].image.data,
+                "{}: TIFF/JXL decode to the same colors through ICC",
+                space.name()
+            );
+            assert_eq!(
+                opened[0].space, opened[1].space,
+                "both imports read their ICC"
+            );
+            let shown = |edit: &Edit| {
+                let result = render(
+                    &opened[0].image,
+                    edit,
+                    &NoStores,
+                    (w as u32, h as u32),
+                    &settings,
+                    &Default::default(),
+                    1.0,
+                    None,
+                    Source::Display,
+                    None,
+                    None,
+                );
+                let Pixels::Sixteen(samples) = result.pixels else {
+                    panic!("16-bit")
+                };
+                samples
+            };
+            assert_eq!(
+                shown(&Edit::for_picture_neutral()),
+                shown(&Edit::for_picture()),
+                "the neutral start preserves the already processed image's appearance"
+            );
+            // Opening uses the actual exported pixels. An untouched
+            // picture gets no RAW exposure or scene tone curve again.
+            assert_eq!(Source::Display.baseline(&Edit::for_picture().light), 0.0);
+            assert!(!Edit::for_picture().sharpen.enabled);
+            assert!(!Edit::for_picture().lens.wants_profile());
+        }
+        greycard_core::testing::remove_dir_retry(&dir);
     }
 
     #[test]

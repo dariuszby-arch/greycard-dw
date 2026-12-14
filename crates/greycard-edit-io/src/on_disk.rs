@@ -223,41 +223,47 @@ pub fn camera_stars_on_first(f: &Path, sidecar: &mut Sidecar) {
     }
 }
 
-/// What the editor's settings say a raw's fresh edit starts with: the
+/// What the editor's settings say a frame's fresh edit starts with: the
 /// part of a new sidecar that is a preference rather than the
-/// schema's default. A picture that is not a raw starts from its own
-/// default whatever this says, and a sidecar already written keeps
-/// what it holds.
+/// schema's default. A sidecar with recorded edits keeps what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fresh {
     /// The lens section on: the profile's corrections and the rest of
     /// the section as the default has them. Off, the section's switch
     /// is off and nothing else of it changes.
     pub lens: bool,
+    /// Keep a rendered file's existing appearance: start without
+    /// capture sharpening or automatic lens corrections. This only
+    /// chooses a new edit; it never strips baked-in or saved edits.
+    pub neutral_pictures: bool,
 }
 
 impl Default for Fresh {
     fn default() -> Self {
-        Fresh { lens: true }
+        Fresh {
+            lens: true,
+            neutral_pictures: true,
+        }
     }
 }
 
 /// The sidecar of a frame nothing has been written for: a raw's
 /// default, its lens section as `fresh` says, and for a picture that
-/// is not a raw its own ([`Edit::for_picture`]).
+/// is not a raw its neutral start or the legacy picture start.
 pub fn fresh_sidecar(f: &Path, fresh: Fresh) -> Sidecar {
     // Known as the frame's start, so a save that finds a sidecar some
     // other writer made meanwhile takes it rather than joining a default
-    // edit over it (`Sidecar::save_checked`). There are three starts,
+    // edit over it (`Sidecar::save_checked`). There are four starts,
     // each made and remembered once: a folder's open holds thousands,
     // and remembering one prints it.
-    static STARTS: std::sync::OnceLock<[Sidecar; 3]> = std::sync::OnceLock::new();
+    static STARTS: std::sync::OnceLock<[Sidecar; 4]> = std::sync::OnceLock::new();
     let starts = STARTS.get_or_init(|| {
         let of = |edit: Edit| Sidecar::starting_at(&edit);
         [
-            of(Edit::for_picture()),
+            of(Edit::for_picture_neutral()),
             Sidecar::default(),
             of(Edit::raw_without_lens()),
+            of(Edit::for_picture()),
         ]
         .map(|mut s| {
             s.remember_fresh();
@@ -265,7 +271,7 @@ pub fn fresh_sidecar(f: &Path, fresh: Fresh) -> Sidecar {
         })
     });
     let start = if greycard_core::picture::is_picture_path(f) {
-        0
+        if fresh.neutral_pictures { 0 } else { 3 }
     } else if fresh.lens {
         1
     } else {
@@ -706,7 +712,7 @@ mod tests {
             frame_shape,
             Lift::Read,
         );
-        assert_eq!(*picture.line.current(), Edit::for_picture());
+        assert_eq!(*picture.line.current(), Edit::for_picture_neutral());
         assert!(!picture.line.current().lens.wants_profile());
         let (raw, _) = load_sidecar_said(
             Path::new("/nowhere/IMG_0001.CR3"),
@@ -718,6 +724,71 @@ mod tests {
         assert_eq!(raw, Sidecar::default());
     }
 
+    #[test]
+    fn dw3_neutral_open_preserves_saved_raw_and_picture_edits() {
+        let dir = std::env::temp_dir().join(format!(
+            "greycard-dw3-preserve-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        for extension in ["RW2", "CR3", "jxl", "tif", "jpg", "png"] {
+            let path = dir.join(format!("photo.{extension}"));
+            let mut s = fresh_sidecar(&path, Fresh::default());
+            let mut edited = s.current().clone();
+            edited.light.exposure = 0.75;
+            edited.light.tone.contrast = 1.2;
+            edited.color.saturation = 0.15;
+            edited.output_sharpen.enabled = true;
+            edited.output_sharpen.amount = 0.8;
+            edited.lens.enabled = true;
+            edited.lens.vignetting = true;
+            s.record(edited.clone());
+            s.new_version(None, Some("My version"));
+            s.save_unchecked(&path, Placement::Beside).unwrap();
+            let bytes = std::fs::read(Sidecar::path_in(&path, Placement::Beside)).unwrap();
+            for neutral in [true, false] {
+                let fresh = Fresh {
+                    neutral_pictures: neutral,
+                    ..Fresh::default()
+                };
+                let (read, trouble) = read_sidecar_fresh(&path, fresh, frame_shape, Lift::Read);
+                assert!(trouble.is_none(), "{extension}: {trouble:?}");
+                assert_eq!(read.current(), &edited, "{extension}: saved editing stays");
+                assert_eq!(
+                    read.versions[0].line.current(),
+                    &edited,
+                    "a saved version stays"
+                );
+                assert_eq!(
+                    std::fs::read(Sidecar::path_in(&path, Placement::Beside)).unwrap(),
+                    bytes
+                );
+            }
+        }
+        for neutral in [true, false] {
+            let fresh = Fresh {
+                neutral_pictures: neutral,
+                ..Fresh::default()
+            };
+            assert_eq!(
+                fresh_sidecar(&dir.join("new.RW2"), fresh),
+                Sidecar::default()
+            );
+            let picture = fresh_sidecar(&dir.join("new.jxl"), fresh);
+            assert!(!picture.current().sharpen.enabled);
+            assert!(!picture.current().lens.wants_profile());
+            assert_eq!(picture.current().lens.enabled, !neutral);
+            assert_eq!(picture.current().output_sharpen.enabled, !neutral);
+            assert_eq!(picture.current().noise.enabled, !neutral);
+            assert!(!picture.line.recorded());
+        }
+        greycard_core::testing::remove_dir_retry(&dir);
+    }
+
     /// The setting decides a fresh raw edit's lens section and nothing
     /// else: on, the default; off, the default with the section's
     /// switch off, still never developed. A picture starts from its
@@ -725,7 +796,10 @@ mod tests {
     #[test]
     fn a_fresh_raw_edit_takes_its_lens_section_from_the_setting() {
         let raw = Path::new("/nowhere/IMG_0001.CR3");
-        let off = Fresh { lens: false };
+        let off = Fresh {
+            lens: false,
+            ..Default::default()
+        };
         assert_eq!(fresh_sidecar(raw, Fresh::default()), Sidecar::default());
         let without = fresh_sidecar(raw, off);
         assert!(!without.line.current().lens.enabled);
@@ -748,7 +822,10 @@ mod tests {
     #[test]
     fn a_held_start_follows_the_setting_and_a_recorded_line_does_not() {
         let raw = Path::new("/nowhere/IMG_0003.CR3");
-        let off = Fresh { lens: false };
+        let off = Fresh {
+            lens: false,
+            ..Default::default()
+        };
         let mut held = fresh_sidecar_lifted(
             raw,
             Fresh::default(),
@@ -789,7 +866,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("greycard-fresh-lens-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let raw = dir.join("IMG_0002.CR3");
-        let off = Fresh { lens: false };
+        let off = Fresh {
+            lens: false,
+            ..Default::default()
+        };
         let (missing, trouble) =
             load_sidecar_said(&raw, Some(Placement::Beside), off, frame_shape, Lift::Read);
         assert_eq!(trouble, Some(Trouble::Missing));

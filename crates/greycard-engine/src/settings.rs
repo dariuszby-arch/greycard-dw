@@ -58,6 +58,11 @@ pub struct Shared {
     /// is flipped.
     #[serde(default = "on", deserialize_with = "bool_on_leniently")]
     pub lens_on_new: bool,
+    /// Start unedited rendered images without additional capture
+    /// sharpening or lens corrections. Existing edits and RAW defaults
+    /// are independent of this preference, shared with CLI exports.
+    #[serde(default = "on", deserialize_with = "bool_on_leniently")]
+    pub neutral_pictures: bool,
     /// The absolute path of the last file open, developed and all, so
     /// the next run with no path can jump back to it. Written as soon
     /// as it develops, not waited for the window to close; empty
@@ -100,6 +105,7 @@ impl Default for Shared {
             sidecars_in_folder: false,
             jpegs_apart: false,
             lens_on_new: true,
+            neutral_pictures: true,
             last_file: String::new(),
             author: String::new(),
             copyright: String::new(),
@@ -157,6 +163,7 @@ impl Shared {
     pub fn fresh(&self) -> greycard_edit_io::on_disk::Fresh {
         greycard_edit_io::on_disk::Fresh {
             lens: self.lens_on_new,
+            neutral_pictures: self.neutral_pictures,
         }
     }
 
@@ -299,6 +306,20 @@ mod tests {
             assert!(read.jpegs_apart, "{text}");
             assert!(read.lens_on_new, "{text}");
         }
+    }
+
+    #[test]
+    fn dw3_neutral_picture_preference_defaults_on_and_round_trips() {
+        for text in ["{}", r#"{"neutral_pictures": null}"#] {
+            let s: Shared = serde_json::from_str(text).unwrap();
+            assert!(s.neutral_pictures && s.fresh().neutral_pictures);
+            assert!(s.fresh().lens, "the RAW setting is independent");
+        }
+        let s: Shared = serde_json::from_str(r#"{"neutral_pictures": false}"#).unwrap();
+        assert!(!s.neutral_pictures && !s.fresh().neutral_pictures);
+        assert!(s.fresh().lens);
+        let again: Shared = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(s, again);
     }
 
     /// The author and copyright: absent from a file that never had

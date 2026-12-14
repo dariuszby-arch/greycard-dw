@@ -9354,3 +9354,11 @@ msgstr ""
 #: crates/greycard-slint/ui/panel/deliver.slint
 msgid "Bit depth"
 msgstr ""
+
+#: crates/greycard-slint/ui/panel/settings-sheet.slint
+msgid "Neutral opening of rendered images"
+msgstr ""
+
+#: crates/greycard-slint/ui/panel/settings-sheet.slint
+msgid "New TIFF, JPEG XL, JPEG and PNG edits start without extra sharpening or lens corrections. The file's appearance, ICC profile, RAW development and saved edits are preserved. Applies to new edits; restart to apply it to images already opened."
+msgstr ""

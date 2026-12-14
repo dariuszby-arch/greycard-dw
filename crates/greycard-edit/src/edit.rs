@@ -331,6 +331,19 @@ impl Edit {
         }
     }
 
+    /// An explicitly neutral start for a new rendered image. Its
+    /// pixels already contain its previous processing. Keep the
+    /// established picture defaults, with the noise, lens and output
+    /// sharpening sections off as well. This constructor is never
+    /// applied to an existing saved edit or to a RAW.
+    pub fn for_picture_neutral() -> Self {
+        let mut edit = Self::for_picture();
+        edit.noise.enabled = false;
+        edit.lens.enabled = false;
+        edit.output_sharpen.enabled = false;
+        edit
+    }
+
     /// Every edit a picture that is not a raw counts as untouched at:
     /// [`Edit::for_picture`], and the same with the lens profile's
     /// corrections on, which is what `for_picture` was before they

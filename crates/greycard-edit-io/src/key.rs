@@ -199,9 +199,10 @@ pub fn keys_made_under_in(
         "recipe {DEVELOP_RECIPE}; masks {SKY_PIPELINE} {LANDSCAPE_PIPELINE} {PART_PIPELINE} \
          {PERSON_EDGE}; {SHARPEN_GUIDE}; {MIDTONES_SHAPE}; {WHITES_SHAPE}; {LINEAR_RAMP}; \
          {ASPECT_FRAME}; {CROP_DECIDED}; {OUTPUT_SHARPEN}; {HIGHLIGHT_FILL}; {LOOK_READ}; {}; {}; \
-         lenses {lenses:?}; files {}",
+         jxl-decode {}; lenses {lenses:?}; files {}",
         greycard_core::decode::HEADROOM,
         greycard_core::decode::DNG_DECODE,
+        greycard_core::picture::JXL_DECODE,
         &files.to_hex()[..16]
     )
 }
@@ -328,6 +329,10 @@ mod tests {
             first.starts_with(&format!("recipe {DEVELOP_RECIPE};")),
             "{first}"
         );
+        assert!(first.contains(&format!(
+            "jxl-decode {};",
+            greycard_core::picture::JXL_DECODE
+        )));
         // Each part some edits alone take into their key: raised, the
         // index's keys are settled again (`settle_develop_keys`).
         for part in [

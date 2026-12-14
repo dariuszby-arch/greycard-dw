@@ -155,13 +155,12 @@ pub(super) fn register() {
     image::hooks::register_format_detection_hook("jxl".into(), b"\0\0\0\x0cJXL \r\n\x87\n", None);
 }
 
-
 // The editor's read path is independent of the image-crate hook. The latter
 // remains for generic callers (watermarks, etc.). In particular, its TIFF-sized
 // allocation budget must not be used for JPEG XL's float working planes.
 // The bounded feed follows the approach used in PhotoCraft DW / LightCraft.
-use jxl_oxide::{AllocTracker, AuxBoxData, InitializeResult, JxlImage};
 use super::{Error, Result};
+use jxl_oxide::{AllocTracker, AuxBoxData, InitializeResult, JxlImage};
 
 const CHUNK: usize = 4096;
 const MAX_HEADER: usize = 64 * 1024 * 1024;
@@ -173,8 +172,7 @@ const MAX_OUTPUT: usize = 768 * 1024 * 1024;
 static DECODE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(super) fn matches(bytes: &[u8]) -> bool {
-    bytes.starts_with(&[0xff, 0x0a])
-        || bytes.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n")
+    bytes.starts_with(&[0xff, 0x0a]) || bytes.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n")
 }
 
 fn err(e: impl std::fmt::Display) -> Error {
@@ -202,8 +200,12 @@ fn open(bytes: &[u8], full: bool) -> Result<JxlImage> {
         if rest.is_empty() || bytes.len() - rest.len() > MAX_HEADER || window > MAX_HEADER {
             return Err(err("truncated or excessive header"));
         }
-        let count = pending.feed_bytes(&rest[..rest.len().min(window)]).map_err(err)?;
-        rest = rest.get(count..).ok_or_else(|| err("invalid input offset"))?;
+        let count = pending
+            .feed_bytes(&rest[..rest.len().min(window)])
+            .map_err(err)?;
+        rest = rest
+            .get(count..)
+            .ok_or_else(|| err("invalid input offset"))?;
         match pending.try_init().map_err(err)? {
             InitializeResult::Initialized(img) => break img,
             InitializeResult::NeedMoreData(more) => pending = more,
@@ -222,22 +224,39 @@ fn open(bytes: &[u8], full: bool) -> Result<JxlImage> {
         // Check the upper bound of a single output before rendering.
         let pixels = u64::from(img.width()) * u64::from(img.height());
         let meta = &img.image_header().metadata;
-        let bytes_per_sample = if matches!(meta.bit_depth, jxl_oxide::image::BitDepth::FloatSample { .. })
-            || meta.bit_depth.bits_per_sample() > 16 { 4 } else if meta.bit_depth.bits_per_sample() > 8 { 2 } else { 1 };
+        let bytes_per_sample = if matches!(
+            meta.bit_depth,
+            jxl_oxide::image::BitDepth::FloatSample { .. }
+        ) || meta.bit_depth.bits_per_sample() > 16
+        {
+            4
+        } else if meta.bit_depth.bits_per_sample() > 8 {
+            2
+        } else {
+            1
+        };
         let channels = 4u64 + meta.ec_info.len() as u64;
-        if pixels.saturating_mul(channels).saturating_mul(bytes_per_sample) > MAX_OUTPUT as u64 {
+        if pixels
+            .saturating_mul(channels)
+            .saturating_mul(bytes_per_sample)
+            > MAX_OUTPUT as u64
+        {
             return Err(err("image exceeds the JPEG XL output memory budget"));
         }
         window = CHUNK;
         while !rest.is_empty() {
-            let count = img.feed_bytes(&rest[..rest.len().min(window)]).map_err(err)?;
+            let count = img
+                .feed_bytes(&rest[..rest.len().min(window)])
+                .map_err(err)?;
             if count == 0 {
                 if window >= rest.len() || window >= MAX_HEADER {
                     return Err(err("truncated or excessive container box"));
                 }
                 window = window.saturating_mul(2);
             } else {
-                rest = rest.get(count..).ok_or_else(|| err("invalid input offset"))?;
+                rest = rest
+                    .get(count..)
+                    .ok_or_else(|| err("invalid input offset"))?;
                 window = CHUNK;
             }
         }
@@ -279,20 +298,35 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Samples> {
         let started = std::time::Instant::now();
         let mut img = open(bytes, true)?;
         // As in the generic adapter, convert CMYK to RGB.
-        if img.pixel_format().has_black() {
+        let converted_cmyk = img.pixel_format().has_black();
+        if converted_cmyk {
             img.request_color_encoding(jxl_oxide::color::EnumColourEncoding::srgb(
                 jxl_oxide::color::RenderingIntent::Relative,
             ));
         }
         let meta = &img.image_header().metadata;
         let mut bits = meta.bit_depth.bits_per_sample();
-        let mut float = matches!(meta.bit_depth, jxl_oxide::image::BitDepth::FloatSample { .. });
+        let mut float = matches!(
+            meta.bit_depth,
+            jxl_oxide::image::BitDepth::FloatSample { .. }
+        );
         for ec in meta.ec_info.iter().filter(|e| e.is_alpha()) {
             bits = bits.max(ec.bit_depth.bits_per_sample());
             float |= matches!(ec.bit_depth, jxl_oxide::image::BitDepth::FloatSample { .. });
         }
         let (w, h) = (img.width(), img.height());
-        let icc = img.rendered_icc();
+        // RGB/grey samples remain in the file's color encoding. Keep
+        // its original matrix/TRC profile, as the generic adapter does;
+        // an equivalent generated profile may be interpreted differently
+        // by a matrix/TRC reader (notably its adapted white point).
+        // A CMYK conversion, however, must use the converted RGB profile.
+        let icc = if converted_cmyk {
+            img.rendered_icc()
+        } else {
+            img.original_icc()
+                .map(<[u8]>::to_vec)
+                .unwrap_or_else(|| img.rendered_icc())
+        };
         let exif = exif_of(&img);
         let render = img.render_frame(0).map_err(err)?;
         let mut stream = render.stream();
@@ -300,13 +334,16 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Samples> {
         if stream.width() != w || stream.height() != h || !(1..=4).contains(&channels) {
             return Err(err("inconsistent rendered dimensions or channels"));
         }
-        let count = (w as usize).checked_mul(h as usize)
-            .and_then(|n| n.checked_mul(channels)).ok_or_else(|| err("image size overflow"))?;
+        let count = (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|n| n.checked_mul(channels))
+            .ok_or_else(|| err("image size overflow"))?;
         // DynamicImage has no float grayscale variant. Like the generic
         // adapter, use u16 in that case, without reducing RGB float precision.
         macro_rules! samples {
             ($ty:ty, $variant:ident) => {{
-                let bytes = count.checked_mul(std::mem::size_of::<$ty>())
+                let bytes = count
+                    .checked_mul(std::mem::size_of::<$ty>())
                     .ok_or_else(|| err("sample size overflow"))?;
                 if bytes > MAX_OUTPUT {
                     return Err(err("pixel buffer exceeds memory budget"));
@@ -317,8 +354,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Samples> {
                 if stream.write_to_buffer(&mut data) != count {
                     return Err(err("incomplete rendered frame"));
                 }
-                DynamicImage::$variant(ImageBuffer::from_raw(w, h, data)
-                    .ok_or_else(|| err("invalid rendered pixel buffer"))?)
+                DynamicImage::$variant(
+                    ImageBuffer::from_raw(w, h, data)
+                        .ok_or_else(|| err("invalid rendered pixel buffer"))?,
+                )
             }};
         }
         let image = match (channels, float || bits > 16, bits > 8) {
@@ -334,7 +373,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Samples> {
             (4, false, true) => samples!(u16, ImageRgba16),
             _ => return Err(err("unsupported channel layout")),
         };
-        log::info!("JPEG XL decoded {w}x{h}, {bits} bits, in {:.3}s", started.elapsed().as_secs_f64());
+        log::info!(
+            "JPEG XL decoded {w}x{h}, {bits} bits, in {:.3}s",
+            started.elapsed().as_secs_f64()
+        );
         Ok(Samples { image, icc, exif })
     })
 }

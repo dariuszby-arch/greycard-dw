@@ -127,6 +127,47 @@ fn the_lens_switch_decides_a_new_edits_lens_section() {
     crate::testing::remove_dir_retry(&dir);
 }
 
+#[test]
+fn dw3_neutral_picture_switch_keeps_the_current_raw_or_picture_edit() {
+    let dir = scratch("dw3-neutral-setting");
+    let files = vec![dir.join("edited.RW2"), dir.join("edited.jxl")];
+    for path in &files {
+        std::fs::write(path, b"sample").unwrap();
+        let mut sidecar = Sidecar::starting_at(&Sidecar::start_of(path));
+        let mut edit = sidecar.current().clone();
+        edit.light.exposure = 1.25;
+        edit.output_sharpen.amount = 0.9;
+        sidecar.record(edit);
+        sidecar.save_unchecked(path, Placement::Beside).unwrap();
+    }
+    let app = crate::testing::window(files.len());
+    let (state, _worker) = crate::testing::state_for(&app, files);
+    {
+        let mut st = state.borrow_mut();
+        st.window.write_sidecars = true;
+        for file in 0..2 {
+            assert!(crate::rows::reread_file(&mut st, &app, file));
+            assert_eq!(st.sidecars[file].current().light.exposure, 1.25);
+        }
+    }
+    let before = state.borrow().sidecars.clone();
+    app.invoke_settings_asked();
+    assert!(app.get_neutral_pictures());
+    app.set_settings_category("Editing".into());
+    app.set_neutral_pictures(false);
+    app.invoke_neutral_pictures_changed();
+    assert!(!app.get_neutral_pictures());
+    assert!(!state.borrow().window.fresh().neutral_pictures);
+    assert!(state.borrow().window.fresh().lens);
+    assert_eq!(state.borrow().sidecars, before);
+    app.set_neutral_pictures(true);
+    app.invoke_neutral_pictures_changed();
+    assert!(state.borrow().window.fresh().neutral_pictures);
+    assert_eq!(state.borrow().sidecars, before);
+    drop(state);
+    crate::testing::remove_dir_retry(&dir);
+}
+
 /// A folder listed with the lens switch on, read from disk as an open
 /// reads it: frame 0 none, frame 1 an edit recorded, frame 2 a rating
 /// and no state (§724), frame 3 none; frame 0 open.
@@ -310,7 +351,10 @@ fn a_read_out_across_the_lens_switch_lands_as_it_says_now() {
     let (dir, files, app, state, _worker, _) = listed_with_lens_on("lens-read-out");
     let read_before = greycard_edit_io::on_disk::fresh_sidecar(
         &files[3],
-        greycard_edit_io::on_disk::Fresh { lens: true },
+        greycard_edit_io::on_disk::Fresh {
+            lens: true,
+            ..Default::default()
+        },
     );
     flip_lens_on_new(&app, false);
     let mut st = state.borrow_mut();
@@ -408,13 +452,19 @@ fn a_copy_taken_whole_after_the_flip_starts_as_the_switch_says() {
     let mut st = state.borrow_mut();
     let mut copy = greycard_edit_io::on_disk::fresh_sidecar(
         &files[3],
-        greycard_edit_io::on_disk::Fresh { lens: true },
+        greycard_edit_io::on_disk::Fresh {
+            lens: true,
+            ..Default::default()
+        },
     );
     crate::rows::held_start(&st, 3, &mut copy);
     assert!(!copy.line.current().lens.enabled);
     st.sidecars[3] = greycard_edit_io::on_disk::fresh_sidecar(
         &files[3],
-        greycard_edit_io::on_disk::Fresh { lens: true },
+        greycard_edit_io::on_disk::Fresh {
+            lens: true,
+            ..Default::default()
+        },
     );
     crate::sidecars::taken_from_disk(&mut st, 3);
     assert!(!st.sidecars[3].line.current().lens.enabled);

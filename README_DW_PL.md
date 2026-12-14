@@ -176,4 +176,60 @@ AppImage sam w sobie nie obniża wymaganej wersji glibc.
    Plan poprawy wydajności JXL (jixel/libjxl) pozostaje aktualny,
    ale niezależny od diagnozy kolorystyki.
 
-Status: propozycja zaakceptowana przez użytkownika, niezaimplementowana.
+Status historycznego planu: zaakceptowany 14.12.2026. Implementacja opisana poniżej; porównanie WYSIWYG przy różnych skalach pozostaje osobną diagnostyką.
+
+
+## DW3 — wdrożone zmiany 14.12.2026
+
+- **Ustawienia → Edycja → Neutralny odczyt obrazów innych niż RAW**:
+  domyślnie włączony i zapamiętywany, wspólny dla GUI i eksportu CLI.
+  Dotyczy początku nowej edycji renderowanego zdjęcia (TIFF, JPEG XL,
+  JPEG, PNG oraz pozostałe formaty obsługiwane przez czytnik).
+- „Neutralny” oznacza **brak dokładania kolejnej korekcji**, a nie
+  usuwanie obróbki zapisanej w pikselach zdjęcia. Otwarty eksport zachowuje
+  swój wygląd, ICC i orientację. RAW-y nadal pokazują zapisane wywołanie.
+  Istniejące edycje, historia i wersje RAW oraz plików innych niż RAW
+  pozostają aktywne. Sam przełącznik niczego nie resetuje i nie zapisuje
+  zmian w zdjęciach ani w ich sidecarach.
+- Przy włączonej opcji nowy obraz korzysta ze sprawdzonego `for_picture`:
+  bez capture sharpen i automatycznych korekcji obiektywu; dodatkowo
+  sekcje odszumiania, obiektywu i wyostrzania wyjściowego są wyłączone. Pozostałe
+  nastawy startują od wartości bez efektu; włączona sekcja z zerową
+  korektą nie oznacza obróbki. Krzywa sceny i ekspozycja bazowa RAW
+  nigdy nie są dokładane do już wyrenderowanego obrazu.
+- Wyłączenie opcji pozwala świadomie zacząć nową edycję gotowego pliku
+  w dotychczasowy sposób DW2, z zerowymi korektami i gotowymi sekcjami.
+  Wyłączenie tej opcji nie uruchamia automatycznego wywoływania RAW na TIFF/JXL.
+  Opcja działa przy odczycie nowej edycji; dla obrazów już otwartych w sesji
+  należy uruchomić program ponownie. Zapisany stan
+  obróbki ma pierwszeństwo, niezależnie od ustawienia przełącznika.
+- Po udanym eksporcie, także JPEG XL, dolny pasek ponownie pobiera
+  miniaturę źródła. Gdy wynik jest już na liście, odświeża jego miniatury
+  i podglądy po nadpisaniu, zachowując jego zapisane edycje. Folder wyniku
+  dostaje jawne zgłoszenie do indeksu, także gdy nie obejmuje go obserwator
+  systemowy. Klucz miniatury jest odczytywany w tle.
+- Zachowano dekoder DW2, kodowanie 8/16-bit, EXIF/XMP/ICC i tryby kompresji.
+  Zmiany nie dowodzą rozwiązania każdej różnicy histogramu między RAW
+  i eksportem przy różnych skalach lub wyostrzaniu. Te porównania należy
+  wykonywać w tej samej przestrzeni i skali.
+
+Dodane testy DW3 obejmują zapisane edycje RAW/RW2/CR3 i TIFF/JXL/JPEG/PNG,
+wersje, obie pozycje przełącznika, niezmienność sidecarów, zgodność
+16-bitowych próbek TIFF/JXL lossless po obróbce i ICC sRGB/Adobe RGB/
+Display P3/ProPhoto RGB/Rec.2020 oraz odświeżanie miniatur po eksporcie.
+
+
+### DW3 — profil ICC i odświeżanie starszych miniatur JPEG XL
+
+Test porównawczy sprawdza te same próbki TIFF/JXL 16-bit lossless po
+obróbce i ich ponowny odczyt przez ICC. Czytnik JPEG XL zachowuje teraz
+oryginalny profil RGB/szarości zamiast zastępować go profilem wygenerowanym.
+Konwersja CMYK nadal korzysta z wynikowego profilu RGB. Zmiana ma osobny
+numer interpretacji wejścia JXL: odświeża jego miniatury i podglądy edycji,
+bez zmiany kluczy RAW, TIFF, JPEG i pozostałych formatów.
+
+Automatyczne budowanie DW3 obejmuje testy zachowania zapisanych edycji,
+kolorów/ICC, cache miniatur po nadpisaniu oraz testy obsługi interfejsu.
+Testy GUI korzystają z konfiguracji bez diagnostycznych identyfikatorów
+elementów, takiej jak wydawany program; po nich wykonywana jest zwykła,
+zoptymalizowana kompilacja pakietów Windows i MX.
