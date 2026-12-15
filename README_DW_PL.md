@@ -1,3 +1,48 @@
+# Greycard DW 0.14.1-dw5 — wersja eksperymentalna
+
+## DW5 (15.12.2026) — Windows/JPEG XL i odświeżanie katalogu
+
+Baza DW4 zachowana na głównej gałęzi. Nowe zmiany tej gałęzi wymagają
+testów CI i praktycznych testów Windows/MX, nie są jeszcze potwierdzonym
+przyspieszeniem.
+
+- Windows: szybka ścieżka dla **stratnego standardowego RGB sRGB XYB**.
+  Już obrobione próbki 8/16-bit są przesyłane bez powtórnej obróbki do
+  własnego FFmpeg 8.0.1 (Gyan, wersja i SHA-256 przypięte w CI).
+  Obie binarki `ffmpeg.exe` i `ffprobe.exe` są w podkatalogu
+  `dw-ffmpeg` przenośnej paczki; brak zależności od PATH lub instalacji.
+  Kompresja jest CPU; Auto dla typowych zdjęć, maks. 8 wątków przy dużych.
+  Profil ICC, gdy wymagany, jest przekazywany z próbkami i sprawdzany
+  bajt w bajt. Sprawdzamy rozdzielczość, bity, XYB i sRGB; własne
+  EXIF/XMP dodawane do kontenera zgodnie z ustawieniami. Przy błędzie
+  lub niezgodności następuje jawny powrót do natywnego libjxl.
+  Bezstratny, szarość, inne profile, Original pozostają natywne.
+  `GREYCARD_JXL_BACKEND=native` wymusza natywny enkoder w teście A/B.
+  Log zachowuje `JPEG XL encode:` i osobno pokazuje wybrany backend.
+- MX Linux: natywny enkoder i parametry DW4 bez zmian, bez dodatkowego
+  FFmpeg w AppImage (nie korzysta z niego do kompresji JXL).
+- Duże JXL: adaptacyjny ograniczony budżet codec max 6 GiB i output max
+  1,5 GiB, względem fizycznego RAM oraz wymiarów; weryfikacja wymiarów
+  i rozmiarów, nadal bez równoległego pełnego renderowania JXL.
+  Przekraczając 32 Mpix miniatura powstaje z wierszy, bez pełnego bufora
+  RGB16/RGB8. Małe zdjęcia stosują ścieżkę DW4.
+- Otwarty katalog lokalny poza biblioteką oraz płaska gałąź biblioteki:
+  oszczędna obserwacja metadanych plików w tle co 900 ms, dwa zgodne
+  odczyty przed odświeżeniem. Wykorzystuje istniejący indeks, merge
+  listy i cache, zachowując zaznaczenie i edycje. Obserwator korzeni
+  nadal działa. Zmiana nazwy/nadpisanie/usunięcie/dodanie plików.
+- CI: test 96 Mpix (12000 × 8000 RGB16), budżetu, małych miniatur i
+  kolorów, metadanych, porównanie identycznych pikseli native/FFmpeg,
+  test mechanizmu debounce oraz start rzeczywiście spakowanej wersji.
+
+Punkt odniesienia Windows (i5-13500H, 4000 × 2667, 16 bit, quality 95,
+effort 7, XYB distance 0.55): DW4 CPU 29.7895 s (enkoder 28.3805 s),
+FFmpeg 8 wątków 2.249 s, Auto 1.740 s. Dane z testu użytkownika, nie
+porównanie identyczności jakości pikselowej. Cel DW5 2–5 s na jego
+sprzęcie; wymaga powtórzenia testu z paczki.
+
+## Historia DW4
+
 # Greycard DW 0.14.1-dw4 — sprawdzona baza MX Linux
 
 ## Stan 14.12.2026
