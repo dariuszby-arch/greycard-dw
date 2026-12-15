@@ -43,6 +43,8 @@ serde.workspace = true
 jpegxl-sys = { version = "0.14", features = ["vendored"] }
 # Validate fast Windows JPEG XL headers before accepting the output.
 jxl-oxide = { version = "0.12.6", features = ["image"] }
+# Private seekable TIFF staging for exact ICC on the Windows backend.
+tempfile = "3.27"
 
 [features]
 # The test helpers the editor's own tests share with these (a camera
