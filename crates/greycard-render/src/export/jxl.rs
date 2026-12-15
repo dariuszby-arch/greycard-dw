@@ -2,6 +2,8 @@
 //! are owned for one encode and released on every error path.
 
 use super::{Output, Pixels};
+#[cfg(any(windows, test))]
+mod fast;
 use anyhow::{Context, Result, bail, ensure};
 use jpegxl_sys::color::color_encoding::*;
 use jpegxl_sys::common::types::*;
@@ -73,6 +75,7 @@ impl Encoder {
         };
         // Limit workers and their scratch memory on machines with many cores.
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+        tracing::info!("JPEG XL backend: native libjxl, workers={threads}");
         // SAFETY: the owned runner outlives the encoder and its work.
         this.runner = unsafe { JxlThreadParallelRunnerCreate(ptr::null(), threads) };
         ensure!(!this.runner.is_null(), "allocating JPEG XL worker threads");
@@ -215,6 +218,25 @@ fn encode_with_mode(
         "JPEG XL sample depth differs from the rendered pixels"
     );
     let started = std::time::Instant::now();
+    // Windows only. Keep the native backend for original mode (including
+    // all lossless, grayscale and non-sRGB profiles) and as a safe fallback.
+    #[cfg(windows)]
+    if !original_profile
+        && !std::env::var("GREYCARD_JXL_BACKEND").is_ok_and(|v| v.eq_ignore_ascii_case("native"))
+        && let Some(exe) = fast::bundled_ffmpeg()
+    {
+        match fast::encode(&exe, pixels, width, height, &settings, space, embed_profile, exif, xmp) {
+            Ok(bytes) => {
+                tracing::info!(
+                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, mode XYB, distance {:.4}, {} bytes, {:.3}s",
+                    settings.quality, settings.effort, settings.lossless,
+                    settings.distance(), bytes.len(), started.elapsed().as_secs_f64()
+                );
+                return Ok(bytes);
+            }
+            Err(e) => tracing::warn!("JPEG XL bundled FFmpeg rejected: {e:#}; using native libjxl"),
+        }
+    }
     let encoder = Encoder::new()?;
     let enc = encoder.enc;
     // SAFETY: the C initializer initializes every used field; reserved bytes
