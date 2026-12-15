@@ -2220,6 +2220,7 @@ dependencies = [
  "rawler",
  "rayon",
  "serde",
+ "tempfile",
  "tracing",
  "unicode-script",
 ]
