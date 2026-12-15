@@ -28,8 +28,39 @@ jobs:
     - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
       with:
         toolchain: 1.98.0
-    - name: JPEG XL native tests
+    - name: Prepare pinned bundled FFmpeg (Windows only)
+      run: |
+        set -euo pipefail
+        mkdir -p target/dw-runtime
+        curl -fL --retry 3 https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-full_build.zip -o target/dw-runtime/ffmpeg.zip
+        python scripts/prepare-dw-ffmpeg.py target/dw-runtime/ffmpeg.zip target/dw-runtime/ffmpeg
+        target/dw-runtime/ffmpeg/ffmpeg.exe -version
+        target/dw-runtime/ffmpeg/ffmpeg.exe -hide_banner -h encoder=libjxl > target/dw-runtime/libjxl-options.txt 2>&1
+        grep -q -- '-xyb' target/dw-runtime/libjxl-options.txt
+        target/dw-runtime/ffmpeg/ffprobe.exe -version
+        echo "GREYCARD_DW_TEST_FFMPEG=$(cygpath -w "$PWD/target/dw-runtime/ffmpeg/ffmpeg.exe")" >> "$GITHUB_ENV"
+        rm target/dw-runtime/ffmpeg.zip
+    - name: JPEG XL native and fast backend tests
       run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
+    - name: DW5 native build audit and same-pixel encoder benchmark
+      run: |
+        python - <<'PY'
+        from pathlib import Path
+        for cache in Path('target/release/build').glob('jpegxl-*/out/build/CMakeCache.txt'):
+            print(cache)
+            for line in cache.read_text(errors='replace').splitlines():
+                if line.startswith(('CMAKE_BUILD_TYPE:', 'CMAKE_CXX_COMPILER:', 'CMAKE_CXX_FLAGS', 'CMAKE_GENERATOR:', 'CMAKE_GENERATOR_TOOLSET:', 'JPEGXL_ENABLE_HWY_AVX2:', 'JPEGXL_ENABLE_HWY_SSE4:')):
+                    print(line)
+        PY
+        cargo test --locked --release -p greycard-render --lib dw5_jxl_windows_native_vs_fast_benchmark -- --ignored --nocapture
+    - name: DW5 adaptive JXL memory budget
+      run: cargo test --locked --release -p greycard-core --lib dw5_jxl_memory_budget_scales_and_stays_bounded -- --nocapture
+    - name: DW5 large JXL (96 Mpix) editor and thumbnail
+      run: |
+        set -euo pipefail
+        target/dw-runtime/ffmpeg/ffmpeg.exe -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=12000x8000:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v libjxl -threads 4 -effort 2 -distance 1 -update 1 -y target/dw-runtime/large96.jxl
+        GREYCARD_DW_LARGE_JXL="$(cygpath -w "$PWD/target/dw-runtime/large96.jxl")" cargo test --locked --release -p greycard-engine --lib dw5_large_jxl_editor_and_thumbnail -- --ignored --nocapture
+        rm target/dw-runtime/large96.jxl
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
     - name: Preserve saved edits and RAW defaults
@@ -41,7 +72,9 @@ jobs:
     - name: Saved edits and export refresh in the GUI
       env:
         CARGO_BUILD_JOBS: '1'
-      run: cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+      run: |
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build Windows
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -61,9 +94,19 @@ jobs:
         assert hashlib.sha256((p/'windows.zip').read_bytes()).hexdigest()==want['greycard-0.14.1-x86_64-windows.zip']
         zipfile.ZipFile(p/'windows.zip').extractall(p/'windows')
         PY
-        python scripts/package-dw.py --platform windows --binaries target/release --runtime target/dw-runtime/windows/bin
+        python scripts/package-dw.py --platform windows --binaries target/release --runtime target/dw-runtime/windows/bin --ffmpeg-runtime target/dw-runtime/ffmpeg
         target/release/greycard.exe --version
         target/release/greycard-ui.exe --version
+        # Verify the actual staged application resolves its own bundled
+        # encoder, not a system tool, and writes RGB16/XYB.
+        stage=dist-dw/Greycard_DW_0.14.1-dw5_Windows_x64
+        test -f "$stage/dw-ffmpeg/ffmpeg.exe"
+        test -f "$stage/dw-ffmpeg/ffprobe.exe"
+        "$stage/dw-ffmpeg/ffmpeg.exe" -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=320x200:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v tiff -update 1 -y target/dw-runtime/fast-smoke.tif
+        RUST_LOG=info "$stage/greycard.exe" -v export target/dw-runtime/fast-smoke.tif target/dw-runtime/fast-smoke.jxl --cpu --no-sidecars --long-edge 320 --jxl-quality 95 --jxl-bits 16 --jxl-effort 7 --jxl-lossy --jxl-no-icc > target/dw-runtime/fast-smoke.log 2>&1
+        cat target/dw-runtime/fast-smoke.log
+        grep -q 'JPEG XL backend: bundled FFmpeg' target/dw-runtime/fast-smoke.log
+        "$stage/dw-ffmpeg/ffprobe.exe" -v error -show_entries stream=width,height,pix_fmt,bits_per_raw_sample -of default=nw=1 target/dw-runtime/fast-smoke.jxl
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: Greycard-DW-Windows
@@ -76,7 +119,7 @@ jobs:
     - name: Debian 12 build dependencies
       run: |
         apt-get update
-        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 unzip xz-utils liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev file desktop-file-utils squashfs-tools
+        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 unzip xz-utils liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev file desktop-file-utils squashfs-tools ffmpeg
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
     - name: Prepare JPEG XL sources
       shell: bash
@@ -94,6 +137,15 @@ jobs:
         toolchain: 1.98.0
     - name: JPEG XL native tests
       run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
+    - name: DW5 adaptive JXL memory budget
+      run: cargo test --locked --release -p greycard-core --lib dw5_jxl_memory_budget_scales_and_stays_bounded -- --nocapture
+    - name: DW5 large JXL (96 Mpix) editor and thumbnail
+      run: |
+        set -euo pipefail
+        mkdir -p target/dw-runtime
+        ffmpeg -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=12000x8000:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v libjxl -threads 4 -effort 2 -distance 1 -update 1 -y target/dw-runtime/large96.jxl
+        GREYCARD_DW_LARGE_JXL="$PWD/target/dw-runtime/large96.jxl" cargo test --locked --release -p greycard-engine --lib dw5_large_jxl_editor_and_thumbnail -- --ignored --nocapture
+        rm target/dw-runtime/large96.jxl
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
     - name: Preserve saved edits and RAW defaults
@@ -105,7 +157,9 @@ jobs:
     - name: Saved edits and export refresh in the GUI
       env:
         CARGO_BUILD_JOBS: '1'
-      run: cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+      run: |
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build for MX 23
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -128,8 +182,8 @@ jobs:
         chmod +x appimagetool runtime
         cd ../..
         python3 scripts/package-dw.py --platform mx --binaries target/release --runtime target/dw-runtime/onnxruntime-linux-x64-1.28.0/lib
-        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw4_MX_Linux_x86_64.AppImage
-        dist-dw/Greycard_DW_0.14.1-dw4_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
+        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw5_MX_Linux_x86_64.AppImage
+        dist-dw/Greycard_DW_0.14.1-dw5_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: Greycard-DW-MX
@@ -142,6 +196,7 @@ jobs:
     - fix/dw2-jxl-read
     - feat/dw3-neutral-open
     - perf/dw4-jxl-xyb
+    - feat/dw5-jxl-windows-folder
     paths:
     - 'crates/**'
     - 'scripts/**'
