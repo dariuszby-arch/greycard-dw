@@ -237,6 +237,8 @@ pub(crate) fn open_nothing(state: &Rc<Shared>, app: &App, worker: &Rc<Worker>) {
         loading_done(&mut st.views.library, app);
         crate::panel::browser::save_leaving(&mut st, app);
         st.views.view = View::Folder;
+        st.views.library.active_directory = None;
+        st.views.library.pending_directory = None;
         // A view's own frames and the queue's listing go with it: no
         // read lands here to replace them.
         st.views.collection_frames = None;
@@ -271,6 +273,7 @@ fn send_view(
     crate::panel::saves::finish(&mut st, None);
     crate::sidecars::retry_leaving(&mut st, crate::sidecars::LEAVE_WRITE_WAIT);
     st.views.view_generation += 1;
+    st.views.library.pending_directory = None;
     // The frame on screen stays on screen when it is in the new list;
     // else the last one open, as a folder's open does.
     let screen = |st: &State| {
@@ -367,6 +370,10 @@ pub(crate) fn open_listing(
             };
             (Source::Files(files), what)
         }
+    };
+    st.views.library.pending_directory = match &source {
+        Source::Folder(dir) => Some((st.views.view_generation, dir.clone())),
+        _ => None,
     };
     app.set_status(tr!("opening {what}...", what = what).into());
     let at = match &source {
@@ -543,7 +550,7 @@ pub(crate) fn loading_words(read: usize, total: usize, waiting: Option<&str>) ->
 pub(super) fn ask(st: &State) -> Option<Look> {
     let (source, roots) = match &st.views.view {
         View::Folder => {
-            let dir = st
+            let dir = st.views.library.active_directory.clone().or_else(|| st
                 .files
                 .iter()
                 .enumerate()
@@ -551,7 +558,7 @@ pub(super) fn ask(st: &State) -> Option<Look> {
                 .map(|(_, f)| f)
                 .or(st.files.first())
                 .and_then(|f| f.parent())
-                .map(Path::to_path_buf)?;
+                .map(Path::to_path_buf))?;
             // A list the desktop handed over, files from here and
             // there, is not a folder's to read again. The frame on
             // screen may be elsewhere, followed there by a move.
