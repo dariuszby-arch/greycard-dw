@@ -62,6 +62,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::rows::Held;
 
+mod active_folder;
 mod checks;
 mod kept_up;
 mod landing;
@@ -84,6 +85,7 @@ use self::{
     watcher::{Poll, online, watch, watch_then_walk},
 };
 pub(crate) use self::{
+    active_folder::start as start_active_folder,
     checks::{answer_of, answers, answers_of},
     kept_up::{ask_owed, background_done, folders_passed, placed},
     pane::{
@@ -139,6 +141,11 @@ pub(crate) struct Library {
     pub(crate) file: Option<PathBuf>,
     pub(crate) counts: Vec<usize>,
     pub(crate) watcher: Option<greycard_library::Watcher>,
+    /// The explicitly opened on-disk folder, even after its last file is removed.
+    pub(crate) active_directory: Option<PathBuf>,
+    /// Folder belonging to the asynchronous open, committed only when it lands.
+    pub(crate) pending_directory: Option<(u64, PathBuf)>,
+    pub(crate) active_poll: active_folder::FolderPoll,
     /// The number of the watcher asked for last: one built for roots
     /// that have changed since is dropped when it lands.
     pub(crate) watch_token: u64,
