@@ -15,6 +15,9 @@ W DW5 zewnętrzne skopiowanie zdjęcia do aktualnie otwartego katalogu nadal nie
 - Najpierw zbadać istniejący algorytm i powód blokady; opracować delikatniejszą korekcję RGB, uwzględniając ICC i głębię bitową, chroniąc światła, cienie i barwy.
 - Korekcja wyłącznie po kliknięciu Auto; neutralne wczytywanie bez samoczynnych zmian. 0% nie zmienia obrazu. Zweryfikować 30% na rzeczywistych zdjęciach.
 
+## DW6 – błąd odczytu JPEG XL w sekcji „Selekcja”
+Potwierdzony przez użytkownika objaw DW5: główny podgląd odczytuje JXL poprawnie, natomiast sekcja Selekcja zgłasza błąd odczytu. Dokładna treść błędu i przyczyna w kodzie nie są jeszcze ustalone. Porównać ścieżki dekodowania, rozpoznawania formatu i generowania miniatur; wykorzystać sprawdzony dekoder z głównego podglądu, jeśli analiza to potwierdzi. Sprawdzić .jxl/.JXL, miniatury i pełny podgląd, pliki stratne i bezstratne, 8/16 bit, ICC oraz Windows i MX Linux. Nie zmieniać działającego dekodera głównego podglądu ani eksportu. Zadanie do wykonania, nie gotowa poprawka.
+
 ## Testy akceptacyjne
 Windows i MX Linux: zewnętrzne kopiowanie, usuwanie, zmiana nazwy, nadpisanie, eksport i duże pliki JXL; zachowanie zaznaczenia i edycji. Sprawdzić oba stany blokady, trwałość ustawień, intensywności 0/30/100%, neutralne wczytywanie, 8/16 bit, ICC, histogram oraz brak regresji RAW i wydajności JPEG XL.
 
