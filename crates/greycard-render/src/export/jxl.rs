@@ -218,8 +218,10 @@ fn encode_with_mode(
         "JPEG XL sample depth differs from the rendered pixels"
     );
     let started = std::time::Instant::now();
-    // Windows only. Keep the native backend for original mode (including
-    // all lossless, grayscale and non-sRGB profiles) and as a safe fallback.
+    // Windows only. Keep the native backend for explicit Original mode
+    // (including all lossless, grayscale and non-sRGB profiles). For
+    // lossy sRGB, bundled FFmpeg uses XYB without ICC, or Original when
+    // exact profile embedding is requested.
     #[cfg(windows)]
     if !original_profile
         && !std::env::var("GREYCARD_JXL_BACKEND").is_ok_and(|v| v.eq_ignore_ascii_case("native"))
@@ -228,8 +230,9 @@ fn encode_with_mode(
         match fast::encode(&exe, pixels, width, height, &settings, space, embed_profile, exif, xmp) {
             Ok(bytes) => {
                 tracing::info!(
-                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, mode XYB, distance {:.4}, {} bytes, {:.3}s",
+                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, mode {}, distance {:.4}, {} bytes, {:.3}s",
                     settings.quality, settings.effort, settings.lossless,
+                    if embed_profile { "original" } else { "XYB" },
                     settings.distance(), bytes.len(), started.elapsed().as_secs_f64()
                 );
                 return Ok(bytes);
@@ -237,6 +240,12 @@ fn encode_with_mode(
             Err(e) => tracing::warn!("JPEG XL bundled FFmpeg rejected: {e:#}; using native libjxl"),
         }
     }
+    // On Windows an explicit Embed profile request must also keep its
+    // full ICC when FFmpeg is unavailable/rejected. Native libjxl's XYB
+    // path may replace sRGB ICC with equivalent structured fields.
+    // Leave the validated MX DW4 policies unchanged.
+    #[cfg(windows)]
+    let original_profile = original_profile || embed_profile;
     let encoder = Encoder::new()?;
     let enc = encoder.enc;
     // SAFETY: the C initializer initializes every used field; reserved bytes
