@@ -10,6 +10,7 @@ p.add_argument('--binaries', type=Path, required=True)
 p.add_argument('--runtime', type=Path, required=True)
 p.add_argument('--gcc-runtime', type=Path)
 p.add_argument('--pthread', type=Path)
+p.add_argument('--ffmpeg-runtime', type=Path)
 p.add_argument('--output', type=Path, default=root / 'dist-dw')
 a = p.parse_args()
 version = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['package']['version']
@@ -29,6 +30,12 @@ if a.platform == 'windows':
             shutil.copy2(a.gcc_runtime / dll, stage / dll)
     if a.pthread:
         shutil.copy2(a.pthread, stage / a.pthread.name)
+    if not a.ffmpeg_runtime:
+        p.error('DW5 Windows package requires its pinned FFmpeg runtime')
+    for exe in ('ffmpeg.exe', 'ffprobe.exe'):
+        if not (a.ffmpeg_runtime / exe).is_file():
+            p.error(f'Missing bundled {exe}')
+    shutil.copytree(a.ffmpeg_runtime, stage / 'dw-ffmpeg', dirs_exist_ok=True)
     out = a.output / (name + '.zip')
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=8) as z:
         for f in sorted(stage.rglob('*')):
