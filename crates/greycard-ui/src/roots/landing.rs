@@ -221,6 +221,8 @@ pub(super) fn land(state: &Rc<Shared>, app: &App, worker: &Rc<Worker>, found: Fo
                 // written is that view's question, not the new one's.
                 crate::panel::browser::save_leaving(&mut st, app);
                 st.views.view = view;
+                st.views.library.active_directory = st.views.library.pending_directory.take()
+                    .filter(|(g, _)| *g == generation).map(|(_, path)| path);
                 loading_done(&mut st.views.library, app);
             }
             open_loaded(state, app, worker, files, held, rows.is_some(), select);
