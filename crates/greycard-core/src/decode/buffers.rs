@@ -236,6 +236,7 @@ pub(crate) fn global() -> &'static Buffers {
 /// and a sixteenth of it. Until a caller says, 2 GiB.
 pub fn set_physical_memory(bytes: u64) {
     global().budget.store(budget_for(bytes), Ordering::Relaxed);
+    crate::picture::set_jxl_physical_memory(bytes);
 }
 
 fn budget_for(physical: u64) -> u64 {
