@@ -229,6 +229,9 @@ fn main() -> std::process::ExitCode {
     greycard_ai::runtime::set_build_label(greycard_version::KEY);
     // So is an export's fingerprint.
     greycard_engine::fingerprint::set_build(greycard_version::KEY);
+    if let Some(ram) = greycard_ai::ram::physical() {
+        greycard_core::decode::set_physical_memory(ram);
+    }
     let code = match run() {
         Ok(code) => code,
         Err(e) => {
