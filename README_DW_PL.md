@@ -6,19 +6,25 @@ Baza DW4 zachowana na głównej gałęzi. Nowe zmiany tej gałęzi wymagają
 testów CI i praktycznych testów Windows/MX, nie są jeszcze potwierdzonym
 przyspieszeniem.
 
-- Windows: szybka ścieżka dla **stratnego standardowego RGB sRGB XYB**.
+- Windows: szybka ścieżka dla **stratnego standardowego RGB sRGB**.
   Już obrobione próbki 8/16-bit są przesyłane bez powtórnej obróbki do
   własnego FFmpeg 8.0.1 (Gyan, wersja i SHA-256 przypięte w CI).
   Obie binarki `ffmpeg.exe` i `ffprobe.exe` są w podkatalogu
   `dw-ffmpeg` przenośnej paczki; brak zależności od PATH lub instalacji.
   Kompresja jest CPU; Auto dla typowych zdjęć, maks. 8 wątków przy dużych.
-  Profil ICC, gdy wymagany, jest przekazywany z próbkami i sprawdzany
-  bajt w bajt. Sprawdzamy rozdzielczość, bity, XYB i sRGB; własne
-  EXIF/XMP dodawane do kontenera zgodnie z ustawieniami. Przy błędzie
-  lub niezgodności następuje jawny powrót do natywnego libjxl.
-  Bezstratny, szarość, inne profile, Original pozostają natywne.
+  Bez osadzonego ICC pozostaje szybki XYB z surowymi próbkami przez
+  potok. Gdy użytkownik żąda osadzenia dokładnego profilu, powstaje
+  bezpieczny tymczasowy TIFF z ICC w prywatnym katalogu (usuwanym po
+  wyjściu); FFmpeg odczytuje go jako plik, nie przez nieprzewijalny
+  potok, i używa Original (-xyb 0). Libjxl w XYB może zgodnie ze
+  swoją implementacją zastępować znane ICC strukturalnym opisem sRGB.
+  W trybie osadzenia weryfikujemy faktycznie zapisane ICC bajt w bajt.
+  Sprawdzamy rozdzielczość, bity, tryb i kolor; EXIF/XMP dodajemy
+  do kontenera zgodnie z ustawieniami. Przy niezgodności następuje jawny
+  powrót do natywnego libjxl, z Original dla dokładnego ICC.
+  Bezstratny, szarość, inne profile i jawnie wymuszony tryb Original pozostają natywne.
   `GREYCARD_JXL_BACKEND=native` wymusza natywny enkoder w teście A/B.
-  Log zachowuje `JPEG XL encode:` i osobno pokazuje wybrany backend.
+  Log zachowuje `JPEG XL encode:` i osobno pokazuje wybrany backend oraz rzeczywisty tryb.
 - MX Linux: natywny enkoder i parametry DW4 bez zmian, bez dodatkowego
   FFmpeg w AppImage (nie korzysta z niego do kompresji JXL).
 - Duże JXL: adaptacyjny ograniczony budżet codec max 6 GiB i output max
@@ -40,6 +46,17 @@ effort 7, XYB distance 0.55): DW4 CPU 29.7895 s (enkoder 28.3805 s),
 FFmpeg 8 wątków 2.249 s, Auto 1.740 s. Dane z testu użytkownika, nie
 porównanie identyczności jakości pikselowej. Cel DW5 2–5 s na jego
 sprzęcie; wymaga powtórzenia testu z paczki.
+
+### FIX1 po CI nr 17
+
+Windows: surowy sRGB XYB przeszedł próbę kodowania i niezależnego
+dekodowania. Błąd dotyczył testu ICC: FFmpeg nie odczytał TIFF z
+nieprzewijalnego potoku, a natywny fallback XYB zamienił znany ICC na
+opis kolorów. Nie pomijamy kontroli ICC: seekable TIFF i Original
+zachowują dokładny profil; lokalny test FFmpeg RGB16 potwierdził
+zgodność bajtów ICC. MX: CI przerwał przed uruchomieniem testu 96 Mpix
+przez `set -o pipefail` w `sh`; krok ma teraz jawny Bash.
+Nowa kompilacja i wszystkie testy pozostają do potwierdzenia.
 
 ## Historia DW4
 
