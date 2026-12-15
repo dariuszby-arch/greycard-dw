@@ -23,6 +23,16 @@ Potwierdzona niespójność: crates/greycard-ui/src/cull.rs:1085–1103 (decode_
 
 Proponowana poprawka: w camera_picture_sized przed ogólnym dekoderem rozpoznać rozszerzenie jxl bez rozróżniania wielkości liter, wywołać jxl_samples_path, przekazać ICC do ToSrgb::of_profile, zwrócić RGB8 i Orientation::Normal (dekoder już obraca obraz). Dla dużych zdjęć rozważyć jxl_thumbnail_path dla widoku pomniejszonego, zachowując pełną rozdzielczość dla 1:1 i poprawne wymiary źródła. Testować obie ścieżki, ICC, orientację, limity pamięci, RAW i pozostałe formaty. Nie ingerować w działający eksport ani główny dekoder. Kod poprawki nie został jeszcze wdrożony ani skompilowany.
 
+### Rozszerzony audyt odczytu JXL (15.12.2026)
+- Edytor: worker/decode.rs:77–78 używa decode_picture_path; miniatury: worker/thumbs.rs:281–296 używa jxl_thumbnail_path. Zachować te działające ścieżki.
+- Lokalne podglądy: crates/greycard-engine/src/previews.rs:243–263, szczególnie 253–257, korzystają z camera_picture_at_least i propagują błąd dla plików graficznych bez fallbacku. Poprawka camera.rs powinna objąć także ten moduł.
+- Lightbox: crates/greycard-ui/src/cull/lightbox.rs:76–95, Pick::Camera przekazuje do cull::fetch; ryzyko tego samego błędu przy porównywaniu.
+- Graficzny znak wodny: crates/greycard-render/src/watermark.rs:165–168 używa image::open. Sprawdzić, czy JXL ma być obsługiwanym formatem znaku wodnego; jeśli tak, zweryfikować dedykowaną ścieżkę, ICC i zachowanie alfa. Nie zmieniać zakresu funkcji bez potrzeby.
+- Import: greycard-ui/src/import.rs korzysta z is_picture_path; rozpoznawanie JXL jest wspólne, nie potwierdza to pełnej poprawności importu.
+- Wspólny dekoder jxl-oxide DW5, z osobnymi ścieżkami rozdzielczości i głębi bitowej odpowiednimi dla modułów; nie przebudowywać działającego edytora, miniatur ani eksportu.
+- Testy: stratny/bezstratny, 8/16 bit, 24/45/60/100 Mpix, sRGB/Adobe RGB/ProPhoto RGB, orientacja, 1:1, porównywanie kilku zdjęć, lokalne podglądy, EXIF/XMP, RAM, kolory i wydajność, Windows/MX Linux.
+- Audyt częściowy: drzewo repozytorium zawiera 609 plików Rust po wstępnym odfiltrowaniu ścieżek test/fixture; wyszukiwanie kodu GitHub zwróciło puste wyniki. Przejrzano kluczowe moduły, nie wszystkie pliki. Przed zamknięciem DW6 wykonać pełny przegląd lokalnego checkoutu wszystkich wywołań ImageReader, image::open, load_from_memory, picture_decoder, camera_picture, list rozszerzeń i alternatywnych dekoderów. Dodatkowe błędy wykonania są ryzykiem, nie potwierdzonymi awariami. Żadna poprawka funkcjonalna nie została jeszcze wdrożona.
+
 ## Testy akceptacyjne
 Windows i MX Linux: zewnętrzne kopiowanie, usuwanie, zmiana nazwy, nadpisanie, eksport i duże pliki JXL; zachowanie zaznaczenia i edycji. Sprawdzić oba stany blokady, trwałość ustawień, intensywności 0/30/100%, neutralne wczytywanie, 8/16 bit, ICC, histogram oraz brak regresji RAW i wydajności JPEG XL.
 
