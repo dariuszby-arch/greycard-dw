@@ -419,7 +419,8 @@ pub(crate) fn background_done(
             // The folder's own list is what the read brings, the frame
             // on screen with it. A folder whose canonical form the
             // window does not know yet is read: the read brings that.
-            View::Folder => st.files.first().and_then(|f| f.parent()).is_some_and(|d| {
+            View::Folder => st.views.library.active_directory.as_deref()
+                .or_else(|| st.files.first().and_then(|f| f.parent())).is_some_and(|d| {
                 st.views
                     .library
                     .canonical
