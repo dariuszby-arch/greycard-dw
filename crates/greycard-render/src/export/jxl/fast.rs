@@ -1,12 +1,15 @@
 //! DW5: the Windows package carries its own FFmpeg executable. Feed the
 //! already-rendered samples, never reread/redevelop the source. Restrict
-//! this optional route to lossy standard sRGB XYB. The native encoder is
-//! still the reference/fallback for other spaces, grayscale and lossless.
+//! this optional route to lossy standard sRGB. XYB is used without an
+//! embedded ICC; Original preserves exact ICC bytes when requested. The
+//! native encoder remains the reference/fallback for other formats.
 use super::{JxlSettings, Output, Pixels};
 use anyhow::{Context, Result, bail, ensure};
 use jxl_oxide::{AllocTracker, InitializeResult, JxlImage};
 use std::borrow::Cow;
-use std::io::{Cursor, Write};
+use std::io::Write;
+#[cfg(test)]
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -34,18 +37,23 @@ fn raw_bytes(pixels: &Pixels) -> Cow<'_, [u8]> {
     }
 }
 
-fn tiff_with_icc(pixels: &Pixels, width: u32, height: u32, icc: &[u8]) -> Result<Vec<u8>> {
+fn tiff_with_icc(path: &Path, pixels: &Pixels, width: u32, height: u32, icc: &[u8]) -> Result<()> {
     use greycard_core::exif::{self, Tags};
-    let mut cursor = Cursor::new(Vec::new());
+    // TIFF directories can reside after the pixel strips. FFmpeg's
+    // tiff_pipe demuxer on Windows rejected this nonseekable input.
+    // Write to a private temp directory, close before the child opens it,
+    // and let its RAII guard remove it on every exit (including errors).
+    let mut file = std::fs::File::create(path).context("creating seekable ICC TIFF")?;
     match pixels {
         Pixels::Eight(p) => exif::write_rgb8_tiff_tagged(
-            &mut cursor, width, height, p, Some(icc), Tags::Nothing,
+            &mut file, width, height, p, Some(icc), Tags::Nothing,
         )?,
         Pixels::Sixteen(p) => exif::write_rgb16_tiff_tagged(
-            &mut cursor, width, height, p, Some(icc), Tags::Nothing,
+            &mut file, width, height, p, Some(icc), Tags::Nothing,
         )?,
     }
-    Ok(cursor.into_inner())
+    file.flush()?;
+    Ok(())
 }
 
 fn write_box(out: &mut Vec<u8>, kind: &[u8; 4], payload: &[u8]) -> Result<()> {
@@ -178,15 +186,22 @@ pub(super) fn encode(
         .and_then(|n| n.checked_mul(3)).context("JXL dimensions overflow")?;
     ensure!(width > 0 && height > 0 && len == expected && bits == settings.bits,
         "invalid RGB samples for fast JPEG XL");
-    // FFmpeg's TIFF decoder passes the embedded ICC through to libjxl.
-    // Validate exact bytes below. Without Embed profile, raw RGB and
-    // explicit standard sRGB tags avoid all TIFF overhead.
+    // libjxl deliberately canonicalizes recognizable ICC profiles to
+    // structured color fields in XYB mode (DecideIfWantICC). Exact ICC
+    // embedding is therefore an Original-mode encode. The no-profile
+    // sRGB route retains XYB and never stages a file.
     let icc = if embed_profile { Some(space.icc()?) } else { None };
-    let data = if let Some(profile) = &icc {
-        Cow::Owned(tiff_with_icc(pixels, width, height, profile)?)
+    let temp_dir = if embed_profile {
+        Some(tempfile::Builder::new().prefix("greycard-jxl-").tempdir()
+            .context("creating private ICC staging directory")?)
     } else {
-        raw_bytes(pixels)
+        None
     };
+    let tiff = temp_dir.as_ref().map(|dir| dir.path().join("rendered.tif"));
+    if let (Some(path), Some(profile)) = (&tiff, &icc) {
+        tiff_with_icc(path, pixels, width, height, profile)?;
+    }
+    let xyb = if embed_profile { "0" } else { "1" };
     let dims = format!("{width}x{height}");
     let distance = settings.distance().to_string();
     let effort = settings.effort.to_string();
@@ -195,8 +210,8 @@ pub(super) fn encode(
     let threads = if u64::from(width) * u64::from(height) > 32_000_000 { "8" } else { "0" };
     let mut command = Command::new(exe);
     command.args(["-hide_banner", "-nostdin", "-v", "error"]);
-    if embed_profile {
-        command.args(["-f", "tiff_pipe", "-i", "pipe:0"]);
+    if let Some(path) = &tiff {
+        command.arg("-i").arg(path);
     } else {
         command.args(["-f", "rawvideo", "-pixel_format", fmt, "-video_size", &dims,
             "-color_primaries", "bt709", "-color_trc", "iec61966-2-1", "-colorspace", "rgb",
@@ -205,39 +220,48 @@ pub(super) fn encode(
     command.args(["-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-dn",
         "-pix_fmt", fmt, "-color_primaries", "bt709", "-color_trc", "iec61966-2-1",
         "-colorspace", "rgb", "-c:v", "libjxl", "-distance", &distance, "-effort", &effort,
-        "-xyb", "1", "-threads", threads, "-f", "image2pipe", "pipe:1"])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        "-xyb", xyb, "-threads", threads, "-f", "image2pipe", "pipe:1"])
+        .stdin(if tiff.is_some() { Stdio::null() } else { Stdio::piped() })
+        .stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
     let mut child = command.spawn().context("starting bundled FFmpeg")?;
-    let mut input = child.stdin.take().context("FFmpeg input pipe")?;
-    // Feed and drain concurrently. No shell, temporary source file or
-    // pipe deadlock; child stdin closes when the writer returns.
-    let result = std::thread::scope(|s| -> Result<std::process::Output> {
-        let writer = s.spawn(move || input.write_all(&data));
-        let output = child.wait_with_output().context("waiting for FFmpeg")?;
-        let wrote = writer.join().map_err(|_| anyhow::anyhow!("FFmpeg writer panicked"))?;
-        ensure!(output.status.success(), "FFmpeg JPEG XL: {}", String::from_utf8_lossy(&output.stderr));
-        wrote.context("feeding FFmpeg")?;
-        Ok(output)
-    })?;
+    let result = if tiff.is_some() {
+        // Seekable file input: only the output/error pipes need draining.
+        child.wait_with_output().context("waiting for FFmpeg")?
+    } else {
+        let mut input = child.stdin.take().context("FFmpeg input pipe")?;
+        let data = raw_bytes(pixels);
+        // Feed and drain concurrently; child stdin closes when the writer
+        // returns. No shell, user source reads or pipe deadlock.
+        std::thread::scope(|s| -> Result<std::process::Output> {
+            let writer = s.spawn(move || input.write_all(&data));
+            let output = child.wait_with_output().context("waiting for FFmpeg")?;
+            let wrote = writer.join().map_err(|_| anyhow::anyhow!("FFmpeg writer panicked"))?;
+            ensure!(output.status.success(), "FFmpeg JPEG XL: {}", String::from_utf8_lossy(&output.stderr));
+            wrote.context("feeding FFmpeg")?;
+            Ok(output)
+        })?
+    };
+    ensure!(result.status.success(), "FFmpeg JPEG XL: {}", String::from_utf8_lossy(&result.stderr));
     let bytes = with_metadata(result.stdout,
         exif.filter(|_| settings.exif), xmp.filter(|_| settings.xmp))?;
     let img = header(&bytes)?;
     let meta = &img.image_header().metadata;
     ensure!((img.width(), img.height()) == (width,height)
-        && meta.bit_depth.bits_per_sample() == u32::from(bits) && meta.xyb_encoded,
-        "FFmpeg changed JPEG XL dimensions, bit depth or XYB mode");
+        && meta.bit_depth.bits_per_sample() == u32::from(bits)
+        && meta.xyb_encoded == !embed_profile,
+        "FFmpeg changed JPEG XL dimensions, bit depth or color encoding mode");
     if let Some(profile) = &icc {
         ensure!(img.original_icc() == Some(profile.as_slice()), "FFmpeg did not preserve the exact ICC profile");
     } else {
         ensure!(img.original_icc().is_none() && meta.colour_encoding.is_srgb(),
             "FFmpeg changed the requested non-embedded sRGB color description");
     }
-    tracing::info!("JPEG XL backend: bundled FFmpeg, threads={threads}, ICC={embed_profile}");
+    tracing::info!("JPEG XL backend: bundled FFmpeg, threads={threads}, ICC={embed_profile}, XYB={}", !embed_profile);
     Ok(bytes)
 }
 
@@ -286,19 +310,11 @@ mod tests {
         // independently of the codec backend's own metadata handling.
         let exif=b"II*\0\x08\0\0\0\0\0\0\0\0\0";
         for embed in [false,true] {
-            let fast=encode(Path::new(&exe), &p,w,h,&settings,&space,embed,Some(exif),Some("DW5 fast XMP"));
-            // A packaged optimized path is mandatory without an ICC. An
-            // FFmpeg build that cannot carry exact ICC will safely use
-            // the native path; do not call that a successful fast ICC test.
-            let fast = match fast {
-                Ok(bytes) => bytes,
-                Err(e) if embed => {
-                    eprintln!("exact ICC fast path unavailable, native fallback: {e:#}");
-                    super::super::encode_with_mode(&p,w,h,false,&settings,&space,true,Some(exif),Some("DW5 fast XMP"),false).unwrap()
-                }
-                Err(e) => panic!("bundled FFmpeg failed: {e:#}"),
-            };
-            if !embed {
+            // Do not let the native fallback mask a broken packaged
+            // encoder in CI. Both modes must really work independently.
+            let fast=encode(Path::new(&exe), &p,w,h,&settings,&space,embed,Some(exif),Some("DW5 fast XMP"))
+                .unwrap_or_else(|e| panic!("bundled FFmpeg ICC={embed}: {e:#}"));
+            {
                 let dir = super::super::super::grey_tests::scratch("dw5-fast-ffmpeg-compatibility");
                 let path = dir.join("fast-with-metadata.jxl");
                 std::fs::write(&path,&fast).unwrap();
@@ -314,12 +330,29 @@ mod tests {
             assert_eq!(decoder.dimensions(),(w,h));
             assert_eq!(decoder.exif_metadata().unwrap().as_deref(),Some(exif.as_slice()));
             assert_eq!(decoder.xmp_metadata().unwrap().as_deref(),Some(b"DW5 fast XMP".as_slice()));
-            if embed { assert_eq!(decoder.icc_profile().unwrap(),Some(space.icc().unwrap())); }
+            let header = header(&fast).unwrap();
+            assert_eq!(header.image_header().metadata.xyb_encoded,!embed);
+            if embed {
+                let expected = space.icc().unwrap();
+                assert_eq!(header.original_icc(),Some(expected.as_slice()),"ICC actually stored in codestream");
+                assert_eq!(decoder.icc_profile().unwrap(),Some(expected));
+            } else {
+                assert!(header.original_icc().is_none());
+                assert!(header.image_header().metadata.colour_encoding.is_srgb());
+            }
             let decoded=image::DynamicImage::from_decoder(decoder).unwrap().to_rgb16();
             let mae=decoded.as_raw().iter().zip(&samples)
                 .map(|(&a,&b)|f64::from(a.abs_diff(b))).sum::<f64>()/samples.len() as f64;
             assert!(mae<3000.0,"fast JPEG XL RGB16 mean absolute difference {mae}");
         }
+        // Independently exercise the exact-ICC native fallback.
+        let native = super::super::encode_with_mode(
+            &p,w,h,false,&settings,&space,true,Some(exif),Some("DW5 native ICC"),true
+        ).unwrap();
+        let expected=space.icc().unwrap();
+        let img=header(&native).unwrap();
+        assert_eq!(img.original_icc(),Some(expected.as_slice()));
+        assert!(!img.image_header().metadata.xyb_encoded);
     }
 
     #[test]
