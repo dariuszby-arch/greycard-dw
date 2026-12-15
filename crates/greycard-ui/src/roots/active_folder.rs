@@ -188,7 +188,8 @@ pub(super) fn test_scan(state: &Rc<Shared>, app: &App, expected: &Path) {
         (st.views.view_generation, path.to_path_buf())
     };
     state.borrow_mut().views.library.active_poll.select(Some(key.clone()));
-    landed(state, app, key, read(directory));
+    let result = read(&key.1);
+    landed(state, app, key, result);
 }
 
 #[cfg(test)]

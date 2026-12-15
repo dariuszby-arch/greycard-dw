@@ -1476,6 +1476,8 @@ mod tests {
             },
             scope: "Vector".into(),
             curve_mode: "Parametric".into(),
+            block_non_raw_auto: false,
+            non_raw_auto_strength: 64,
             warn_shadows: true,
             warn_highlights: false,
             peaking: true,
