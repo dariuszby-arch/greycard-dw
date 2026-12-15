@@ -1126,6 +1126,9 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
     // missing before it is shown.
     state.borrow_mut().develop.profiles_kept.awaiting = warming;
     install_callbacks(&app, state.clone(), worker.clone());
+    if !state.borrow().window.batch && !state.borrow().launch.scripted {
+        crate::roots::start_active_folder(&state, &app);
+    }
     // What this machine runs, for the models' list and their offer,
     // asked on a thread now rather than when either is wanted.
     let quiet = state.borrow().window.batch || state.borrow().launch.scripted;
