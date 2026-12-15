@@ -63,6 +63,21 @@ fn write_box(out: &mut Vec<u8>, kind: &[u8; 4], payload: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Write the metadata *before* the codestream. This is accepted by
+/// older FFmpeg demuxers as well as libjxl/jxl-oxide; some image2
+/// demuxers interpret boxes after the codestream as a new packet.
+fn put_metadata(out: &mut Vec<u8>, exif: Option<&[u8]>, xmp: Option<&str>) -> Result<()> {
+    if let Some(tiff) = exif {
+        let mut payload = vec![0u8; 4];
+        payload.extend_from_slice(tiff);
+        write_box(out, b"Exif", &payload)?;
+    }
+    if let Some(packet) = xmp {
+        write_box(out, b"xml ", packet.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// The FFmpeg encoder normally returns a bare codestream. Build the
 /// standard JXL container and add our own EXIF/XMP, with exactly the
 /// same payloads and flags as libjxl. If an encoder returns a container,
@@ -72,6 +87,7 @@ fn with_metadata(bytes: Vec<u8>, exif: Option<&[u8]>, xmp: Option<&str>) -> Resu
     if bytes.starts_with(&[0xff, 0x0a]) {
         out.extend_from_slice(SIGNATURE);
         out.extend_from_slice(FTYP);
+        put_metadata(&mut out, exif, xmp)?;
         write_box(&mut out, b"jxlc", &bytes)?;
     } else if bytes.starts_with(SIGNATURE) {
         out.extend_from_slice(SIGNATURE);
@@ -91,7 +107,10 @@ fn with_metadata(bytes: Vec<u8>, exif: Option<&[u8]>, xmp: Option<&str>) -> Resu
                 n => (n as usize, 8),
             };
             ensure!(n >= header && n <= rest.len(), "invalid JXL box size");
-            codestream |= kind == b"jxlc" || kind == b"jxlp";
+            if !codestream && (kind == b"jxlc" || kind == b"jxlp") {
+                put_metadata(&mut out, exif, xmp)?;
+                codestream = true;
+            }
             // The input contains no EXIF/XMP, but always impose our
             // explicit metadata policy even if a future FFmpeg adds one.
             if kind != b"Exif" && kind != b"xml " && kind != b"brob" {
@@ -106,14 +125,6 @@ fn with_metadata(bytes: Vec<u8>, exif: Option<&[u8]>, xmp: Option<&str>) -> Resu
         ensure!(codestream, "JXL container has no codestream");
     } else {
         bail!("FFmpeg did not produce JPEG XL");
-    }
-    if let Some(tiff) = exif {
-        let mut payload = vec![0u8; 4];
-        payload.extend_from_slice(tiff);
-        write_box(&mut out, b"Exif", &payload)?;
-    }
-    if let Some(packet) = xmp {
-        write_box(&mut out, b"xml ", packet.as_bytes())?;
     }
     Ok(out)
 }
@@ -244,6 +255,8 @@ mod tests {
         assert!(boxed.windows(4).any(|p| p == b"jxlc"));
         assert!(boxed.windows(exif.len()).any(|p| p == exif));
         assert!(boxed.windows(3).any(|p| p == b"DW5"));
+        let at = |kind: &[u8; 4]| boxed.windows(4).position(|b| b == kind).unwrap();
+        assert!(at(b"Exif") < at(b"jxlc") && at(b"xml ") < at(b"jxlc"));
         let clean = with_metadata(boxed, None, None).unwrap();
         assert!(!clean.windows(4).any(|p| p == b"Exif" || p == b"xml "));
         let mut to_end = SIGNATURE.to_vec();
@@ -285,6 +298,17 @@ mod tests {
                 }
                 Err(e) => panic!("bundled FFmpeg failed: {e:#}"),
             };
+            if !embed {
+                let dir = super::super::super::grey_tests::scratch("dw5-fast-ffmpeg-compatibility");
+                let path = dir.join("fast-with-metadata.jxl");
+                std::fs::write(&path,&fast).unwrap();
+                let out = Command::new(Path::new(&exe))
+                    .args(["-hide_banner","-nostdin","-v","error","-xerror","-i"])
+                    .arg(&path).args(["-frames:v","1","-f","null","-"])
+                    .output().unwrap();
+                assert!(out.status.success(),"independent FFmpeg decode: {}",String::from_utf8_lossy(&out.stderr));
+                greycard_core::testing::remove_dir_retry(&dir);
+            }
             let mut decoder=image::ImageReader::new(Cursor::new(&fast))
                 .with_guessed_format().unwrap().into_decoder().unwrap();
             assert_eq!(decoder.dimensions(),(w,h));
