@@ -1,0 +1,324 @@
+//! DW5: the Windows package carries its own FFmpeg executable. Feed the
+//! already-rendered samples, never reread/redevelop the source. Restrict
+//! this optional route to lossy standard sRGB XYB. The native encoder is
+//! still the reference/fallback for other spaces, grayscale and lossless.
+use super::{JxlSettings, Output, Pixels};
+use anyhow::{Context, Result, bail, ensure};
+use jxl_oxide::{AllocTracker, InitializeResult, JxlImage};
+use std::borrow::Cow;
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const SIGNATURE: &[u8; 12] = b"\0\0\0\x0cJXL \r\n\x87\n";
+const FTYP: &[u8; 20] = b"\0\0\0\x14ftypjxl \0\0\0\0jxl ";
+
+#[cfg(windows)]
+pub(super) fn bundled_ffmpeg() -> Option<PathBuf> {
+    // Deliberately no search of PATH, current working directory or user
+    // supplied location. The portable package installs these two files.
+    let exe = std::env::current_exe().ok()?;
+    let path = exe.parent()?.join("dw-ffmpeg").join("ffmpeg.exe");
+    path.is_file().then_some(path)
+}
+
+fn raw_bytes(pixels: &Pixels) -> Cow<'_, [u8]> {
+    match pixels {
+        Pixels::Eight(p) => Cow::Borrowed(p),
+        Pixels::Sixteen(p) if cfg!(target_endian = "little") => {
+            // SAFETY: u16 samples are initialized, u8 has alignment 1,
+            // and the borrowed slice covers exactly the same allocation.
+            Cow::Borrowed(unsafe { std::slice::from_raw_parts(p.as_ptr().cast::<u8>(), p.len() * 2) })
+        }
+        Pixels::Sixteen(p) => Cow::Owned(p.iter().flat_map(|v| v.to_le_bytes()).collect()),
+    }
+}
+
+fn tiff_with_icc(pixels: &Pixels, width: u32, height: u32, icc: &[u8]) -> Result<Vec<u8>> {
+    use greycard_core::exif::{self, Tags};
+    let mut cursor = Cursor::new(Vec::new());
+    match pixels {
+        Pixels::Eight(p) => exif::write_rgb8_tiff_tagged(
+            &mut cursor, width, height, p, Some(icc), Tags::Nothing,
+        )?,
+        Pixels::Sixteen(p) => exif::write_rgb16_tiff_tagged(
+            &mut cursor, width, height, p, Some(icc), Tags::Nothing,
+        )?,
+    }
+    Ok(cursor.into_inner())
+}
+
+fn write_box(out: &mut Vec<u8>, kind: &[u8; 4], payload: &[u8]) -> Result<()> {
+    let n = payload.len().checked_add(8).context("JXL box size overflow")?;
+    if let Ok(n) = u32::try_from(n) {
+        out.extend_from_slice(&n.to_be_bytes());
+        out.extend_from_slice(kind);
+    } else {
+        let n = u64::try_from(payload.len())?.checked_add(16).context("JXL extended box size overflow")?;
+        out.extend_from_slice(&1u32.to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(&n.to_be_bytes());
+    }
+    out.extend_from_slice(payload);
+    Ok(())
+}
+
+/// The FFmpeg encoder normally returns a bare codestream. Build the
+/// standard JXL container and add our own EXIF/XMP, with exactly the
+/// same payloads and flags as libjxl. If an encoder returns a container,
+/// retain its non-metadata boxes and normalize any to-end size first.
+fn with_metadata(bytes: Vec<u8>, exif: Option<&[u8]>, xmp: Option<&str>) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    if bytes.starts_with(&[0xff, 0x0a]) {
+        out.extend_from_slice(SIGNATURE);
+        out.extend_from_slice(FTYP);
+        write_box(&mut out, b"jxlc", &bytes)?;
+    } else if bytes.starts_with(SIGNATURE) {
+        out.extend_from_slice(SIGNATURE);
+        let mut pos = SIGNATURE.len();
+        let mut codestream = false;
+        while pos < bytes.len() {
+            let rest = &bytes[pos..];
+            ensure!(rest.len() >= 8, "truncated JXL box");
+            let size = u32::from_be_bytes(rest[..4].try_into().unwrap());
+            let kind: &[u8; 4] = rest[4..8].try_into().unwrap();
+            let (n, header) = match size {
+                0 => (rest.len(), 8),
+                1 => {
+                    ensure!(rest.len() >= 16, "truncated extended JXL box");
+                    (usize::try_from(u64::from_be_bytes(rest[8..16].try_into().unwrap()))?, 16)
+                }
+                n => (n as usize, 8),
+            };
+            ensure!(n >= header && n <= rest.len(), "invalid JXL box size");
+            codestream |= kind == b"jxlc" || kind == b"jxlp";
+            // The input contains no EXIF/XMP, but always impose our
+            // explicit metadata policy even if a future FFmpeg adds one.
+            if kind != b"Exif" && kind != b"xml " && kind != b"brob" {
+                if size == 0 {
+                    write_box(&mut out, kind, &rest[header..n])?;
+                } else {
+                    out.extend_from_slice(&rest[..n]);
+                }
+            }
+            pos += n;
+        }
+        ensure!(codestream, "JXL container has no codestream");
+    } else {
+        bail!("FFmpeg did not produce JPEG XL");
+    }
+    if let Some(tiff) = exif {
+        let mut payload = vec![0u8; 4];
+        payload.extend_from_slice(tiff);
+        write_box(&mut out, b"Exif", &payload)?;
+    }
+    if let Some(packet) = xmp {
+        write_box(&mut out, b"xml ", packet.as_bytes())?;
+    }
+    Ok(out)
+}
+
+fn header(bytes: &[u8]) -> Result<JxlImage> {
+    // Validate the small header without decoding the exported photograph.
+    let mut pending = JxlImage::builder()
+        .alloc_tracker(AllocTracker::with_limit(64 * 1024 * 1024))
+        .build_uninit();
+    let mut rest = bytes;
+    let mut window = 4096usize;
+    loop {
+        ensure!(!rest.is_empty() && bytes.len() - rest.len() <= 64 * 1024 * 1024
+            && window <= 64 * 1024 * 1024, "invalid JPEG XL header");
+        let used = pending.feed_bytes(&rest[..window.min(rest.len())])
+            .map_err(|e| anyhow::anyhow!("JPEG XL header: {e}"))?;
+        rest = rest.get(used..).context("invalid JPEG XL offset")?;
+        match pending.try_init().map_err(|e| anyhow::anyhow!("JPEG XL header: {e}"))? {
+            InitializeResult::Initialized(img) => return Ok(img),
+            InitializeResult::NeedMoreData(next) => pending = next,
+        }
+        if used == 0 {
+            ensure!(window < rest.len(), "truncated JPEG XL header");
+            window = window.saturating_mul(2);
+        } else {
+            window = 4096;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn encode(
+    exe: &Path,
+    pixels: &Pixels,
+    width: u32,
+    height: u32,
+    settings: &JxlSettings,
+    space: &Output,
+    embed_profile: bool,
+    exif: Option<&[u8]>,
+    xmp: Option<&str>,
+) -> Result<Vec<u8>> {
+    let settings = settings.normalized();
+    ensure!(!settings.lossless && space.space() == Some(super::super::Space::Srgb),
+        "fast JPEG XL backend requires lossy sRGB RGB");
+    let (fmt, bits, len) = match pixels {
+        Pixels::Eight(p) => ("rgb24", 8u8, p.len()),
+        Pixels::Sixteen(p) => ("rgb48le", 16u8, p.len()),
+    };
+    let expected = (width as usize).checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(3)).context("JXL dimensions overflow")?;
+    ensure!(width > 0 && height > 0 && len == expected && bits == settings.bits,
+        "invalid RGB samples for fast JPEG XL");
+    // FFmpeg's TIFF decoder passes the embedded ICC through to libjxl.
+    // Validate exact bytes below. Without Embed profile, raw RGB and
+    // explicit standard sRGB tags avoid all TIFF overhead.
+    let icc = if embed_profile { Some(space.icc()?) } else { None };
+    let data = if let Some(profile) = &icc {
+        Cow::Owned(tiff_with_icc(pixels, width, height, profile)?)
+    } else {
+        raw_bytes(pixels)
+    };
+    let dims = format!("{width}x{height}");
+    let distance = settings.distance().to_string();
+    let effort = settings.effort.to_string();
+    // Match the proven FFmpeg Auto path for typical images; constrain
+    // very large images to keep its worker scratch memory manageable.
+    let threads = if u64::from(width) * u64::from(height) > 32_000_000 { "8" } else { "0" };
+    let mut command = Command::new(exe);
+    command.args(["-hide_banner", "-nostdin", "-v", "error"]);
+    if embed_profile {
+        command.args(["-f", "tiff_pipe", "-i", "pipe:0"]);
+    } else {
+        command.args(["-f", "rawvideo", "-pixel_format", fmt, "-video_size", &dims,
+            "-color_primaries", "bt709", "-color_trc", "iec61966-2-1", "-colorspace", "rgb",
+            "-i", "pipe:0"]);
+    }
+    command.args(["-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-dn",
+        "-pix_fmt", fmt, "-color_primaries", "bt709", "-color_trc", "iec61966-2-1",
+        "-colorspace", "rgb", "-c:v", "libjxl", "-distance", &distance, "-effort", &effort,
+        "-xyb", "1", "-threads", threads, "-f", "image2pipe", "pipe:1"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut child = command.spawn().context("starting bundled FFmpeg")?;
+    let mut input = child.stdin.take().context("FFmpeg input pipe")?;
+    // Feed and drain concurrently. No shell, temporary source file or
+    // pipe deadlock; child stdin closes when the writer returns.
+    let result = std::thread::scope(|s| -> Result<std::process::Output> {
+        let writer = s.spawn(move || input.write_all(&data));
+        let output = child.wait_with_output().context("waiting for FFmpeg")?;
+        let wrote = writer.join().map_err(|_| anyhow::anyhow!("FFmpeg writer panicked"))?;
+        ensure!(output.status.success(), "FFmpeg JPEG XL: {}", String::from_utf8_lossy(&output.stderr));
+        wrote.context("feeding FFmpeg")?;
+        Ok(output)
+    })?;
+    let bytes = with_metadata(result.stdout,
+        exif.filter(|_| settings.exif), xmp.filter(|_| settings.xmp))?;
+    let img = header(&bytes)?;
+    let meta = &img.image_header().metadata;
+    ensure!((img.width(), img.height()) == (width,height)
+        && meta.bit_depth.bits_per_sample() == u32::from(bits) && meta.xyb_encoded,
+        "FFmpeg changed JPEG XL dimensions, bit depth or XYB mode");
+    if let Some(profile) = &icc {
+        ensure!(img.original_icc() == Some(profile.as_slice()), "FFmpeg did not preserve the exact ICC profile");
+    } else {
+        ensure!(img.original_icc().is_none() && meta.colour_encoding.is_srgb(),
+            "FFmpeg changed the requested non-embedded sRGB color description");
+    }
+    tracing::info!("JPEG XL backend: bundled FFmpeg, threads={threads}, ICC={embed_profile}");
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::ImageDecoder;
+
+    #[test]
+    fn dw5_jxl_container_wraps_metadata_and_extended_sizes() {
+        let raw = vec![0xff,0x0a,1,2,3];
+        let exif = b"II*\0\x08\0\0\0\0\0\0\0\0\0";
+        let boxed = with_metadata(raw, Some(exif), Some("DW5")).unwrap();
+        assert!(boxed.starts_with(SIGNATURE));
+        assert!(boxed.windows(4).any(|p| p == b"jxlc"));
+        assert!(boxed.windows(exif.len()).any(|p| p == exif));
+        assert!(boxed.windows(3).any(|p| p == b"DW5"));
+        let clean = with_metadata(boxed, None, None).unwrap();
+        assert!(!clean.windows(4).any(|p| p == b"Exif" || p == b"xml "));
+        let mut to_end = SIGNATURE.to_vec();
+        to_end.extend_from_slice(FTYP);
+        to_end.extend_from_slice(b"\0\0\0\0jxlc\xff\x0a");
+        let b = with_metadata(to_end, None, Some("again")).unwrap();
+        assert!(b.windows(5).any(|p| p == b"again"));
+        assert!(with_metadata(b"not jxl".to_vec(), None, None).is_err());
+    }
+
+    #[test]
+    fn dw5_jxl_fast_backend_rgb16_and_metadata() {
+        let Some(exe) = std::env::var_os("GREYCARD_DW_TEST_FFMPEG") else {
+            eprintln!("no pinned FFmpeg for this test");
+            return;
+        };
+        greycard_core::picture::register_jxl();
+        let (w,h) = (320u32,200u32);
+        let samples: Vec<u16> = (0..w*h).flat_map(|i| {
+            let x=i%w; let y=i/w;
+            [(x*170) as u16,(y*250) as u16,((x+y)*100) as u16]
+        }).collect();
+        let p=Pixels::Sixteen(samples.clone());
+        let space: Output=super::super::super::Space::Srgb.into();
+        let settings=JxlSettings::default();
+        // An empty but valid TIFF directory; EXIF and XMP must survive
+        // independently of the codec backend's own metadata handling.
+        let exif=b"II*\0\x08\0\0\0\0\0\0\0\0\0";
+        for embed in [false,true] {
+            let fast=encode(Path::new(&exe), &p,w,h,&settings,&space,embed,Some(exif),Some("DW5 fast XMP"));
+            // A packaged optimized path is mandatory without an ICC. An
+            // FFmpeg build that cannot carry exact ICC will safely use
+            // the native path; do not call that a successful fast ICC test.
+            let fast = match fast {
+                Ok(bytes) => bytes,
+                Err(e) if embed => {
+                    eprintln!("exact ICC fast path unavailable, native fallback: {e:#}");
+                    super::super::encode_with_mode(&p,w,h,false,&settings,&space,true,Some(exif),Some("DW5 fast XMP"),false).unwrap()
+                }
+                Err(e) => panic!("bundled FFmpeg failed: {e:#}"),
+            };
+            let mut decoder=image::ImageReader::new(Cursor::new(&fast))
+                .with_guessed_format().unwrap().into_decoder().unwrap();
+            assert_eq!(decoder.dimensions(),(w,h));
+            assert_eq!(decoder.exif_metadata().unwrap().as_deref(),Some(exif.as_slice()));
+            assert_eq!(decoder.xmp_metadata().unwrap().as_deref(),Some(b"DW5 fast XMP".as_slice()));
+            if embed { assert_eq!(decoder.icc_profile().unwrap(),Some(space.icc().unwrap())); }
+            let decoded=image::DynamicImage::from_decoder(decoder).unwrap().to_rgb16();
+            let mae=decoded.as_raw().iter().zip(&samples)
+                .map(|(&a,&b)|f64::from(a.abs_diff(b))).sum::<f64>()/samples.len() as f64;
+            assert!(mae<3000.0,"fast JPEG XL RGB16 mean absolute difference {mae}");
+        }
+    }
+
+    #[test]
+    #[ignore = "run separately on Windows CI with bundled FFmpeg"]
+    fn dw5_jxl_windows_native_vs_fast_benchmark() {
+        let exe=PathBuf::from(std::env::var_os("GREYCARD_DW_TEST_FFMPEG").expect("bundled FFmpeg"));
+        let(w,h)=(4000u32,2667u32);
+        let samples:Vec<u16>=(0..w*h).flat_map(|i| {
+            let x=i%w; let y=i/w;
+            [((x*13+y*3)%65536) as u16,((x*7+y*19)%65536) as u16,((x*17+y*11)%65536) as u16]
+        }).collect();
+        let p=Pixels::Sixteen(samples);
+        let space:Output=super::super::super::Space::Srgb.into();
+        let settings=JxlSettings::default();
+        let start=std::time::Instant::now();
+        // encode_with_mode is native in tests (test executable has no
+        // bundled path), and uses identical rendered pixels.
+        let native=super::super::encode_with_mode(&p,w,h,false,&settings,&space,false,None,None,false).unwrap();
+        let native_s=start.elapsed().as_secs_f64();
+        let start=std::time::Instant::now();
+        let fast=encode(&exe,&p,w,h,&settings,&space,false,None,None).unwrap();
+        let fast_s=start.elapsed().as_secs_f64();
+        println!("DW5 native {native_s:.3}s ({} bytes), FFmpeg {fast_s:.3}s ({} bytes), ratio {:.2}",
+            native.len(),fast.len(), native_s/fast_s);
+    }
+}
