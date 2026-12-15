@@ -26,10 +26,13 @@ export component LightSection inherits Section {
     in property <bool> display-curve-inert;
     in-out property <bool> collapsed-light;
     in-out property <string> target-name;
-    /// The open frame is a raw, which Auto reads.
+    /// The open frame uses the RAW Auto correction.
     in property <bool> raw-input;
     /// The picture's light, not a mask's: Auto sets the former only.
     in property <bool> auto-shown;
+    in property <bool> block-non-raw-auto: true;
+    in-out property <float> non-raw-auto-strength: 30;
+    callback non-raw-auto-strength-changed();
     // The learned highlight fill, the picture's alone: on or off, and
     // whether the open frame takes it (a 2x2 Bayer raw of the camera's
     // own); one that does not keeps the setting. Shown here, where the
@@ -143,15 +146,26 @@ export component LightSection inherits Section {
         text: (root.blacks >= 0 ? "+" : "") + round(root.blacks * 100) + "%";
         changed(v) => { root.view-changed(); }
     }
-    // Exposure, Highlights, Shadows, Whites, and Blacks from the
-    // frame's own histogram.
+    if root.auto-shown && !root.raw-input: EditSlider {
+        label: @tr("Auto intensity");
+        minimum: 0;
+        maximum: 100;
+        default: 30;
+        step: 1;
+        steps: Steps.whole;
+        enabled: !root.block-non-raw-auto;
+        value <=> root.non-raw-auto-strength;
+        text: round(root.non-raw-auto-strength) + "%";
+        changed(v) => { root.non-raw-auto-strength-changed(); }
+    }
+    // Auto reads the frame's own histogram.
     if root.auto-shown: HorizontalLayout {
         spacing: Theme.space-2;
         padding-top: Theme.space-1;
         alignment: end;
         auto-button := PanelButton {
             text: @tr("Auto");
-            enabled: root.raw-input;
+            enabled: root.raw-input || !root.block-non-raw-auto;
             clicked => { root.light-auto(); }
         }
     }

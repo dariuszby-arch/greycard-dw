@@ -844,6 +844,8 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
         st.window.placement = placement;
         st.window.lens_on_new = remembered.shared.lens_on_new;
         st.window.neutral_pictures = remembered.shared.neutral_pictures;
+        app.set_block_non_raw_auto(remembered.block_non_raw_auto);
+        app.set_non_raw_auto_strength(remembered.non_raw_auto_strength.min(100) as f32);
         st.window.author = remembered.shared.author.clone();
         st.window.copyright = remembered.shared.copyright.clone();
         // The fields as the file has them, so a close of the sheet
@@ -2738,6 +2740,8 @@ fn merged(
         update,
         match_unchecked,
         crop_start,
+        block_non_raw_auto,
+        non_raw_auto_strength,
         crop_last,
         crop_saved_aspects,
         crop_overlay,
@@ -2798,6 +2802,8 @@ fn merged(
     settings.shared.jpegs_apart = jpegs_apart;
     settings.shared.lens_on_new = lens_on_new;
     settings.shared.neutral_pictures = neutral_pictures;
+    settings.block_non_raw_auto = block_non_raw_auto;
+    settings.non_raw_auto_strength = non_raw_auto_strength;
     settings.shared.author = author;
     settings.shared.copyright = copyright;
     settings.shared.models_folder = models_folder;
@@ -3095,6 +3101,9 @@ pub(crate) fn remember(app: &App) -> settings::Settings {
         edit_in: Vec::new(),
         scope: app.get_scope().into(),
         curve_mode: app.get_curve_mode().into(),
+        // Saved by the controls as their values change.
+        block_non_raw_auto: app.get_block_non_raw_auto(),
+        non_raw_auto_strength: app.get_non_raw_auto_strength().round().clamp(0.0, 100.0) as u8,
         warn_shadows: app.get_warn_shadows(),
         warn_highlights: app.get_warn_highlights(),
         peaking: app.get_peaking(),

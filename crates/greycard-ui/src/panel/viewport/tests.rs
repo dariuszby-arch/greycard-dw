@@ -3592,6 +3592,43 @@ fn auto_light_is_a_button_under_the_light_sliders() {
     assert_eq!(autos, 0);
 }
 
+#[test]
+fn dw6_light_auto_for_non_raw_is_opt_in_and_scaled() {
+    let app = window(1);
+    let (state, _worker) = crate::testing::state_for(&app, picture_and_raw());
+    a_picture_up(&app, &state);
+    state.borrow_mut().develop.drawn_kind = finish::Source::Display;
+    settle();
+    let initial = state.borrow().sidecars[0].current().light;
+    let grid = || vec![[0.03; 3]; 400];
+    let press = || {
+        AUTO_WHITE_GRID.with(|g| *g.borrow_mut() = Some((grid(), 20)));
+        app.invoke_light_auto();
+        settle();
+        AUTO_WHITE_GRID.with(|g| g.borrow_mut().take());
+        state.borrow().sidecars[0].current().light
+    };
+
+    assert!(app.get_block_non_raw_auto());
+    assert_eq!(app.get_non_raw_auto_strength(), 30.0);
+    assert_eq!(press(), initial, "locked by default");
+
+    app.set_block_non_raw_auto(false);
+    app.set_non_raw_auto_strength(0.0);
+    assert_eq!(press(), initial, "zero intensity");
+
+    app.set_non_raw_auto_strength(30.0);
+    let gentle = press();
+    assert!((gentle.exposure - 0.23).abs() <= 0.01, "{gentle:?}");
+    assert_eq!(press(), gentle, "the Auto correction does not accumulate");
+    app.set_non_raw_auto_strength(100.0);
+    let full = press();
+    assert!((full.exposure - 0.75).abs() < 0.01, "{full:?}");
+    assert_eq!(full.tone.whites, initial.tone.whites);
+    assert_eq!(full.tone.blacks, initial.tone.blacks);
+    assert_eq!(full.tone.contrast, initial.tone.contrast);
+}
+
 /// A monochrome raw's masks' whites and the global slider's preview
 /// move nothing: every white is the identity on it.
 #[test]

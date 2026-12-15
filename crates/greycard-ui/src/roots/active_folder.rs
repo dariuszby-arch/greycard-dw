@@ -54,9 +54,7 @@ impl FolderPoll {
         }
     }
 
-    /// Two consecutive equal scans. Return paths overwritten in place,
-    /// for the no-index fallback; the existing index computes keys and
-    /// reports changed_files in the normal case.
+    /// Two consecutive equal scans. Return the paths overwritten in place.
     fn observe(&mut self, next: Snapshot) -> Option<Vec<PathBuf>> {
         if self.settled.as_ref() == Some(&next) {
             self.candidate = None;
@@ -91,6 +89,14 @@ pub(crate) fn start(state: &Rc<Shared>, app: &App) {
     );
 }
 
+fn directory(st: &crate::State) -> Option<&Path> {
+    match &st.views.view {
+        View::Folder => super::view::flat_folder(st),
+        View::Branch { folder, deep: false, .. } => Some(folder),
+        _ => None,
+    }
+}
+
 fn tick(state: &Rc<Shared>, app: &App) {
     let key = {
         let mut st = state.borrow_mut();
@@ -99,12 +105,7 @@ fn tick(state: &Rc<Shared>, app: &App) {
         }
         // Only the active flat folder. Existing recursive watcher/poll
         // handles library-wide and deep-tree views without another walk.
-        let directory = match &st.views.view {
-            View::Folder => st.views.library.active_directory.clone(),
-            View::Branch { folder, deep: false, .. } => Some(folder.clone()),
-            _ => None,
-        };
-        let key = directory.map(|p| (st.views.view_generation, p));
+        let key = directory(&st).map(|path| (st.views.view_generation, path.to_path_buf()));
         let poll = &mut st.views.library.active_poll;
         poll.select(key.clone());
         let Some(key) = key else { return; };
@@ -137,18 +138,22 @@ fn tick(state: &Rc<Shared>, app: &App) {
 fn landed(state: &Rc<Shared>, app: &App, key: Key, result: std::io::Result<Snapshot>) {
     let (asker, flat, overwritten) = {
         let mut st = state.borrow_mut();
-        let current_generation = st.views.view_generation;
+        let still_here = st.views.view_generation == key.0
+            && directory(&st) == Some(key.1.as_path());
         let loading = st.views.library.loading;
         let flat = matches!(st.views.view, View::Folder);
         let poll = &mut st.views.library.active_poll;
         if poll.key.as_ref() != Some(&key) { return; }
         poll.busy = false;
-        if current_generation != key.0 || loading { return; }
+        if !still_here || loading { return; }
         let Ok(next) = result else {
             poll.candidate = None;
             return;
         };
         let Some(overwritten) = poll.observe(next) else { return; };
+        if flat {
+            st.views.library.active_directory.get_or_insert_with(|| key.1.clone());
+        }
         (st.views.index.as_ref().map(|i| i.asker()), flat, overwritten)
     };
     tracing::debug!("active folder changed: {}", key.1.display());
@@ -157,10 +162,10 @@ fn landed(state: &Rc<Shared>, app: &App, key: Key, result: std::io::Result<Snaps
     }
     if flat {
         // An ordinary folder does not depend on the index to show new
-        // files. Merge its disk listing immediately; index results
-        // subsequently invalidate changed thumbnail keys.
+        // files. Merge its disk listing and refresh changed tiles
+        // even when an index exists but this folder is outside its roots.
         if let Some(worker) = crate::WORKER.with(|w| w.borrow().clone()) {
-            if asker.is_none() && !overwritten.is_empty() {
+            if !overwritten.is_empty() {
                 let mut st = state.borrow_mut();
                 let files: Vec<_> = overwritten.iter().filter_map(|p| st.file_by_path(p)).collect();
                 for file in files {
@@ -175,8 +180,13 @@ fn landed(state: &Rc<Shared>, app: &App, key: Key, result: std::io::Result<Snaps
 }
 
 #[cfg(test)]
-pub(super) fn test_scan(state: &Rc<Shared>, app: &App, directory: &Path) {
-    let key = (state.borrow().views.view_generation, directory.to_path_buf());
+pub(super) fn test_scan(state: &Rc<Shared>, app: &App, expected: &Path) {
+    let key = {
+        let st = state.borrow();
+        let path = directory(&st).expect("a folder whose open view is refreshed");
+        assert_eq!(path, expected);
+        (st.views.view_generation, path.to_path_buf())
+    };
     state.borrow_mut().views.library.active_poll.select(Some(key.clone()));
     landed(state, app, key, read(directory));
 }

@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-ai"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "ash",
  "dirs 7.0.0",
@@ -2011,7 +2011,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-bench"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "clap",
@@ -2026,7 +2026,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-cli"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "clap",
@@ -2049,7 +2049,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-core"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "flate2",
  "image",
@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-edit"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "blake3",
  "dirs 7.0.0",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-edit-io"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "blake3",
  "dirs 7.0.0",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-engine"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2133,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-gpu"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2149,7 +2149,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-i18n-probe"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "i-slint-backend-testing",
  "slint",
@@ -2158,7 +2158,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-lens"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "bzip2",
  "dirs 7.0.0",
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-library"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2194,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-match"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "greycard-core",
  "rayon",
@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-render"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -2227,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-slint"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "slint",
  "slint-build",
@@ -2235,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-ui"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2294,11 +2294,11 @@ dependencies = [
 
 [[package]]
 name = "greycard-version"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 
 [[package]]
 name = "greycard-viewport"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -4510,7 +4510,7 @@ dependencies = [
 
 [[package]]
 name = "ort-dylib"
-version = "0.14.1-dw5"
+version = "0.14.1-dw6"
 dependencies = [
  "anyhow",
  "find-msvc-tools",

@@ -53,6 +53,9 @@ pub struct Settings {
     pub scope: String,
     /// Which curve the CURVES section shows: "Parametric" or "Point".
     pub curve_mode: String,
+    /// Settings for Light Auto on already rendered pictures.
+    pub block_non_raw_auto: bool,
+    pub non_raw_auto_strength: u8,
     pub warn_shadows: bool,
     pub warn_highlights: bool,
     /// Focus peaking over the picture in the Loupe.
@@ -833,6 +836,8 @@ impl Default for Settings {
             edit_in: Vec::new(),
             scope: crate::scope::Scope::default().name().into(),
             curve_mode: "Point".into(),
+            block_non_raw_auto: true,
+            non_raw_auto_strength: 30,
             warn_shadows: false,
             warn_highlights: false,
             peaking: false,
@@ -1195,6 +1200,23 @@ impl Settings {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn dw6_light_auto_settings_round_trip_and_default() {
+    let old: Settings = serde_json::from_str("{}").unwrap();
+    assert!(old.block_non_raw_auto);
+    assert_eq!(old.non_raw_auto_strength, 30);
+    let changed = Settings {
+        block_non_raw_auto: false,
+        non_raw_auto_strength: 64,
+        ..old
+    };
+    let saved = serde_json::to_string(&changed).unwrap();
+    let read: Settings = serde_json::from_str(&saved).unwrap();
+    assert!(!read.block_non_raw_auto);
+    assert_eq!(read.non_raw_auto_strength, 64);
 }
 
 /// The settings files this process has written (`Settings::written`).

@@ -697,11 +697,10 @@ fn auto_picture(
 /// tone sliders set from the open frame's own histogram
 /// ([`greycard_edit::auto`]), read off the same grid of the developed
 /// picture the Auto white balance reads, so nothing is developed again.
-/// One step of the history, under the button's name; only those five
-/// sliders change, and pressing it again changes nothing. A raw's
-/// develop only, and only once it is up: a miss is logged, not said.
+/// One step of the history, under the button's name. A rendered
+/// picture has its own gentler correction, if the user enabled it.
 pub(crate) fn auto_light(st: &mut State, app: &App, worker: &Worker) {
-    if crate::panel::queue_view::refused(st, "auto light") {
+    if app.get_target() != 0 || crate::panel::queue_view::refused(st, "auto light") {
         return;
     }
     let Some(c) = st.current else {
@@ -720,8 +719,9 @@ pub(crate) fn auto_light(st: &mut State, app: &App, worker: &Worker) {
         return;
     }
     let kind = drawn_kind(st);
-    if !kind.is_scene() {
-        tracing::info!("auto light: not a raw");
+    let raw = kind.is_scene();
+    let amount = app.get_non_raw_auto_strength() / 100.0;
+    if !raw && (app.get_block_non_raw_auto() || amount <= 0.0) {
         return;
     }
     let Some((grid, _)) = auto_white_grid(st) else {
@@ -729,21 +729,25 @@ pub(crate) fn auto_light(st: &mut State, app: &App, worker: &Worker) {
         return;
     };
     let edit = read_edit(app, &st.develop.edit, st.develop.target);
-    let kind = kind.lifted(&edit);
-    let baseline = kind.baseline(&edit.light);
-    let headroom = kind.auto_headroom(&st.develop.drawn_guide);
     let histogram = greycard_edit::auto::Histogram::of_pixels(&grid);
-    let set = greycard_edit::auto::auto_light_kept(&histogram, baseline, headroom);
-    tracing::info!(
-        "auto light: middle {:+.2}, 0.5/50/99.5% {:+.2} {:+.2} {:+.2} stops, baseline {baseline:.2}, headroom {:.2}: {set:?}",
-        histogram.trimmed_mean(0.1, 0.9),
-        histogram.quantile(0.005),
-        histogram.quantile(0.5),
-        histogram.quantile(0.995),
-        kind.headroom(),
-    );
     let mut auto = edit.clone();
-    auto.light = set.applied(&edit.light);
+    auto.light = if raw {
+        let kind = kind.lifted(&edit);
+        let baseline = kind.baseline(&edit.light);
+        let headroom = kind.auto_headroom(&st.develop.drawn_guide);
+        let set = greycard_edit::auto::auto_light_kept(&histogram, baseline, headroom);
+        tracing::info!(
+            "auto light: middle {:+.2}, 0.5/50/99.5% {:+.2} {:+.2} {:+.2} stops, baseline {baseline:.2}, headroom {:.2}: {set:?}",
+            histogram.trimmed_mean(0.1, 0.9),
+            histogram.quantile(0.005),
+            histogram.quantile(0.5),
+            histogram.quantile(0.995),
+            kind.headroom(),
+        );
+        set.applied(&edit.light)
+    } else {
+        greycard_edit::auto::auto_light_display(&histogram, &edit.light, amount)
+    };
     if auto == edit {
         return;
     }

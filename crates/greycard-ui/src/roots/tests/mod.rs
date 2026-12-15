@@ -403,3 +403,61 @@ fn dw5_active_folder_external_copy_updates_open_listing() {
     drop(worker);
     greycard_core::testing::remove_dir_retry(&dir);
 }
+
+#[test]
+fn dw6_active_folder_from_opened_file_tracks_jxl_rename_and_overwrite() {
+    use std::io::Write;
+    let dir = scratch("dw6-active-folder");
+    let files = frames(&dir, &["a.tif"]);
+    let app = window(0);
+    let (state, worker) = state_for(&app, Vec::new());
+    open_listing(&state, &app, &worker, Listing::Files(files.clone()), Select::Row(0));
+    land_all(&state, &app, &worker);
+    assert!(state.borrow().views.library.active_directory.is_none());
+    let selected = {
+        let st = state.borrow();
+        st.current.and_then(|c| st.key_of(c))
+    };
+    assert!(selected.is_some());
+    let scan = || {
+        super::active_folder::test_scan(&state, &app, &dir);
+        super::active_folder::test_scan(&state, &app, &dir);
+        land_all(&state, &app, &worker);
+    };
+    scan();
+    let added = dir.join("b.jxl");
+    // The test drives listing and change detection; the codec fixture
+    // in the engine's tests drives thumbnail decoding.
+    std::fs::write(&added, [0xff, 0x0a]).unwrap();
+    scan();
+    let key = {
+        let st = state.borrow();
+        let file = st.file_by_path(&added).unwrap();
+        let cell = st.cells_of_file(file)[0];
+        st.key_of(cell).unwrap()
+    };
+    std::fs::OpenOptions::new().append(true).open(&added).unwrap().write_all(&[1, 2]).unwrap();
+    super::active_folder::test_scan(&state, &app, &dir);
+    super::active_folder::test_scan(&state, &app, &dir);
+    assert!(state.borrow().views.asked_again.contains_key(&key));
+    land_all(&state, &app, &worker);
+
+    let renamed = dir.join("c.jxl");
+    std::fs::rename(&added, &renamed).unwrap();
+    scan();
+    let st = state.borrow();
+    assert!(!st.files.contains(&added));
+    assert!(st.files.contains(&renamed));
+    assert_eq!(st.current.and_then(|c| st.key_of(c)), selected);
+    drop(st);
+    std::fs::remove_file(renamed).unwrap();
+    std::fs::remove_file(&files[0]).unwrap();
+    scan();
+    assert!(state.borrow().files.is_empty());
+    std::fs::write(&added, [0xff, 0x0a]).unwrap();
+    scan();
+    assert_eq!(state.borrow().files, vec![added]);
+    drop(state);
+    drop(worker);
+    greycard_core::testing::remove_dir_retry(&dir);
+}

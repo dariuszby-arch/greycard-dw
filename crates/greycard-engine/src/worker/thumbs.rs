@@ -30,10 +30,7 @@ const _: () = assert!(
 /// kept under: [`THUMB_RECIPE`] for a raw, with [`PICTURE_STEP`] over
 /// it for a picture.
 pub fn thumb_recipe(path: &std::path::Path) -> u16 {
-    if path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
-    {
+    if greycard_core::picture::is_jxl_path(path) {
         THUMB_RECIPE | greycard_core::picture::JXL_DECODE << 8
     } else if is_picture_path(path) {
         THUMB_RECIPE | PICTURE_STEP << 8
@@ -276,10 +273,7 @@ pub fn cut_to_camera(
 /// downscaled.
 pub fn thumbnail(path: &std::path::Path, size: u32) -> anyhow::Result<(u32, u32, Vec<u8>)> {
     let size = size.max(1) as usize;
-    if path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
-    {
+    if greycard_core::picture::is_jxl_path(path) {
         use greycard_core::picture::JxlThumbnail;
         let (decoded, icc) = match greycard_core::picture::jxl_thumbnail_path(path, size as u32)? {
             JxlThumbnail::Ready(w, h, rgb) => return Ok((w, h, rgb)),
@@ -857,6 +851,15 @@ mod tests {
                     if lossless { 2 } else { 20 },
                     "JXL editor",
                 );
+                let (camera, orientation) = crate::camera::camera_picture(&path).unwrap();
+                assert_eq!(camera.dimensions(), (SIDE * 3, SIDE));
+                assert!(matches!(orientation, greycard_core::raw::Orientation::Normal));
+                assert_near(
+                    middles(camera.width(), camera.height(), camera.as_raw()),
+                    PATCHES,
+                    if lossless { 2 } else { 20 },
+                    "JXL Selection and Lightbox source",
+                );
             }
         }
         crate::testing::remove_dir_retry(&dir);
@@ -874,6 +877,11 @@ mod tests {
         assert_eq!((w,h),(255,170));
         assert_eq!(rgb.len(), (w*h*3) as usize);
         assert!(rgb.iter().any(|&v| v != 0));
+        let (preview, orientation) = crate::camera::camera_picture_at_least(&path, 1600).unwrap();
+        assert_eq!(preview.dimensions(), (1500, 1000));
+        assert!(preview.as_raw().iter().any(|&v| v != 0));
+        assert!(matches!(orientation, greycard_core::raw::Orientation::Normal));
+        drop(preview);
         let picture = greycard_core::picture::decode_picture_path(&path).unwrap();
         assert_eq!((picture.image.width,picture.image.height),(12000,8000));
         assert_eq!(picture.bits,16);

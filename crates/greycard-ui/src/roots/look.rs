@@ -133,7 +133,8 @@ impl Look {
                     Some(_) => {
                         let key = greycard_library::key_folder(&dir);
                         canonical.push((dir.clone(), key));
-                        list_folder(&dir, self.apart, &mut said).map(|listed| {
+                        let merging = matches!(&self.purpose, Purpose::Merge);
+                        list_folder(&dir, self.apart, merging, &mut said).map(|listed| {
                             companions = listed.companions;
                             listed.frames
                         })
@@ -440,10 +441,11 @@ pub(crate) fn sort_files(
 fn list_folder(
     dir: &Path,
     apart: bool,
+    allow_empty: bool,
     said: &mut Option<String>,
 ) -> Option<greycard_library::pairs::Paired> {
     match files::list(dir, apart) {
-        Ok(listed) if listed.frames.is_empty() => {
+        Ok(listed) if listed.frames.is_empty() && !allow_empty => {
             *said = Some(tr!("no pictures in {}", dir.display()));
             None
         }

@@ -1,8 +1,8 @@
 name: Greycard DW packages
-# Superseded DW5 revisions must not build in parallel with the fix.
+# Superseded revisions on the active development branches can be cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_name == 'feat/dw5-jxl-windows-folder' }}
+  cancel-in-progress: ${{ github.ref_name == 'feat/dw5-jxl-windows-folder' || github.ref_name == 'feat/dw6-jxl-auto-refresh' }}
 permissions:
   contents: read
 env:
@@ -59,7 +59,7 @@ jobs:
         cargo test --locked --release -p greycard-render --lib dw5_jxl_windows_native_vs_fast_benchmark -- --ignored --nocapture
     - name: DW5 adaptive JXL memory budget
       run: cargo test --locked --release -p greycard-core --lib dw5_jxl_memory_budget_scales_and_stays_bounded -- --nocapture
-    - name: DW5 large JXL (96 Mpix) editor and thumbnail
+    - name: Large JXL (96 Mpix) editor, thumbnail and Selection
       run: |
         set -euo pipefail
         target/dw-runtime/ffmpeg/ffmpeg.exe -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=12000x8000:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v libjxl -threads 4 -effort 2 -distance 1 -update 1 -y target/dw-runtime/large96.jxl
@@ -79,6 +79,7 @@ jobs:
       run: |
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build Windows
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -103,7 +104,7 @@ jobs:
         target/release/greycard-ui.exe --version
         # Verify the actual staged application resolves its own bundled
         # encoder, not a system tool, and writes RGB16/XYB.
-        stage=dist-dw/Greycard_DW_0.14.1-dw5_Windows_x64
+        stage=dist-dw/Greycard_DW_0.14.1-dw6_Windows_x64
         test -f "$stage/dw-ffmpeg/ffmpeg.exe"
         test -f "$stage/dw-ffmpeg/ffprobe.exe"
         "$stage/dw-ffmpeg/ffmpeg.exe" -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=320x200:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v tiff -update 1 -y target/dw-runtime/fast-smoke.tif
@@ -143,7 +144,7 @@ jobs:
       run: cargo test --locked --release -p greycard-render --lib export::jxl -- --nocapture
     - name: DW5 adaptive JXL memory budget
       run: cargo test --locked --release -p greycard-core --lib dw5_jxl_memory_budget_scales_and_stays_bounded -- --nocapture
-    - name: DW5 large JXL (96 Mpix) editor and thumbnail
+    - name: Large JXL (96 Mpix) editor, thumbnail and Selection
       shell: bash
       run: |
         set -euo pipefail
@@ -165,6 +166,7 @@ jobs:
       run: |
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build for MX 23
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -187,8 +189,8 @@ jobs:
         chmod +x appimagetool runtime
         cd ../..
         python3 scripts/package-dw.py --platform mx --binaries target/release --runtime target/dw-runtime/onnxruntime-linux-x64-1.28.0/lib
-        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw5_MX_Linux_x86_64.AppImage
-        dist-dw/Greycard_DW_0.14.1-dw5_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
+        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw6_MX_Linux_x86_64.AppImage
+        dist-dw/Greycard_DW_0.14.1-dw6_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: Greycard-DW-MX
@@ -202,6 +204,7 @@ jobs:
     - feat/dw3-neutral-open
     - perf/dw4-jxl-xyb
     - feat/dw5-jxl-windows-folder
+    - feat/dw6-jxl-auto-refresh
     paths:
     - 'crates/**'
     - 'scripts/**'

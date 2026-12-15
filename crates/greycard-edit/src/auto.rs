@@ -483,6 +483,28 @@ pub fn auto_light(h: &Histogram, baseline: f32) -> LightChanges {
     auto_light_kept(h, baseline, None)
 }
 
+/// Gentle Auto for an already rendered picture. Its histogram already
+/// includes a display curve and possible clipping. Keep the existing
+/// white/black points and leave room for the original highlights.
+pub fn auto_light_display(h: &Histogram, light: &Light, amount: f32) -> Light {
+    let amount = amount.clamp(0.0, 1.0);
+    if h.total() == 0 || !amount.is_finite() || amount == 0.0 {
+        return *light;
+    }
+
+    let middle = h.trimmed_mean(0.1, 0.9);
+    let room = (SCENE_WHITE - h.peak_quantile(0.999)).max(0.0);
+    let exposure = ((-0.35 - middle) * 0.5).clamp(-0.75, 0.75).min(room);
+    let highlights = ((h.quantile(0.97) + exposure - (SCENE_WHITE - 0.25)) * 0.35)
+        .clamp(0.0, 0.35);
+    let shadows = ((-4.5 - h.quantile(0.05) - exposure) * 0.12).clamp(0.0, 0.35);
+    let mut result = *light;
+    result.exposure = hundredth(exposure * amount);
+    result.tone.highlights = hundredth(-highlights * amount);
+    result.tone.shadows = hundredth(shadows * amount);
+    result
+}
+
 /// The five sliders for a frame whose scene before exposure, as
 /// stored, has the histogram `h`, at a baseline of `baseline` stops
 /// (the exposure the slider's zero stands for: the body's, or the one

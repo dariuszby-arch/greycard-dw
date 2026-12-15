@@ -1,10 +1,21 @@
-# Greycard DW 0.14.1-dw5 — wersja eksperymentalna
+# Greycard DW 0.14.1-dw6
+
+## DW6 (15.12.2026)
+
+- Selekcja, Lightbox i lokalne podglądy czytają JPEG XL dekoderem
+  używanym w edytorze. Duże pliki mają podglądy o ograniczonym
+  rozmiarze i pełną rozdzielczość przy powiększeniu 1:1.
+- Dolny pasek aktualizuje katalog także wtedy, gdy edytor wystartował
+  po otwarciu pojedynczego zdjęcia. Po wyczyszczeniu katalogu nadal
+  obserwuje nowe pliki i odświeża tylko zmienione miniatury.
+- Ustawienia → Edycja → Światło zawierają domyślnie zaznaczoną opcję
+  „Blokuj przycisk Auto dla plików innych niż RAW”. Po odznaczeniu
+  w panelu Światło dostępne są Auto i suwak 0–100%, domyślnie 30%.
 
 ## DW5 (15.12.2026) — Windows/JPEG XL i odświeżanie katalogu
 
-Baza DW4 zachowana na głównej gałęzi. Nowe zmiany tej gałęzi wymagają
-testów CI i praktycznych testów Windows/MX, nie są jeszcze potwierdzonym
-przyspieszeniem.
+Baza DW4 jest dostępna na głównej gałęzi. DW5 FIX1 przeszedł testy
+automatyczne Windows i MX Linux w [CI nr 18](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49502698434).
 
 - Windows: szybka ścieżka dla **stratnego standardowego RGB sRGB**.
   Już obrobione próbki 8/16-bit są przesyłane bez powtórnej obróbki do
@@ -56,7 +67,7 @@ opis kolorów. Nie pomijamy kontroli ICC: seekable TIFF i Original
 zachowują dokładny profil; lokalny test FFmpeg RGB16 potwierdził
 zgodność bajtów ICC. MX: CI przerwał przed uruchomieniem testu 96 Mpix
 przez `set -o pipefail` w `sh`; krok ma teraz jawny Bash.
-Nowa kompilacja i wszystkie testy pozostają do potwierdzenia.
+Obie platformy zakończyły kompilację i testy w CI nr 18.
 
 ## Historia DW4
 

@@ -140,6 +140,12 @@ pub fn is_heif_path(path: &Path) -> bool {
         .is_some_and(|e| HEIF_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// Whether the file has a JPEG XL extension, independent of case.
+pub fn is_jxl_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jxl"))
+}
+
 /// Whether a HEIF is read here: always on the Mac, by the system's
 /// decoder; elsewhere where a libheif with an HEVC decoder loads, which
 /// is asked once a process, the first time, and said in the log then.
@@ -535,10 +541,7 @@ fn jpeg_head(buf: &[u8]) -> Head {
 /// TIFF's directories can be anywhere in the file, so a TIFF is
 /// read whole.
 pub fn probe_path(path: &Path) -> Result<Probe> {
-    if path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
-    {
+    if is_jxl_path(path) {
         let exif = jxl::exif(&std::fs::read(path)?)?;
         return Ok(exif
             .as_deref()

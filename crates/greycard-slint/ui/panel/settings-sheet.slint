@@ -200,6 +200,8 @@ export component SettingsSheet inherits Rectangle {
     callback lens-on-new-changed();
     in-out property <bool> neutral-pictures;
     callback neutral-pictures-changed();
+    in-out property <bool> block-non-raw-auto: true;
+    callback block-non-raw-auto-changed();
     in-out property <string> fill-choice;
     in property <[string]> fill-why-not;
     callback fill-chosen(string);
@@ -1221,6 +1223,17 @@ export component SettingsSheet inherits Rectangle {
                                         picks: false;
                                         selected(c) => { root.fill-chosen(c); }
                                     }
+                                }
+                            }
+                            Rule { }
+                            Heading { text: @tr("LIGHT"); }
+                            VerticalLayout {
+                                padding-left: root.indent;
+                                spacing: root.row-gap;
+                                Toggle {
+                                    label: @tr("Block Auto for non-RAW files");
+                                    checked <=> root.block-non-raw-auto;
+                                    toggled => { root.block-non-raw-auto-changed(); }
                                 }
                             }
                             Rule { }

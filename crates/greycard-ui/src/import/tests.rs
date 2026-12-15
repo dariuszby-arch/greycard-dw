@@ -36,6 +36,49 @@ fn go(o: &Options) -> Report {
 }
 
 #[test]
+fn dw6_import_recognizes_and_copies_jpeg_xl() {
+    use greycard_render::export::{self, Format, JxlSettings, Origin, Pixels, Rendered, Settings};
+
+    let root = dir("dw6-jxl");
+    let card = root.join("card");
+    let destination = root.join("destination");
+    std::fs::create_dir_all(&card).unwrap();
+    std::fs::create_dir_all(&destination).unwrap();
+    let source = card.join("image.jxl");
+    export::write(
+        &Rendered {
+            width: 4,
+            height: 4,
+            pixels: Pixels::Eight(vec![64; 4 * 4 * 3]),
+            picture: None,
+        },
+        &Settings {
+            format: Format::Jxl,
+            jxl: JxlSettings {
+                bits: 8,
+                lossless: true,
+                effort: 3,
+                ..JxlSettings::default()
+            },
+            ..Settings::default()
+        },
+        &source,
+        None,
+        &Origin::default(),
+    )
+    .unwrap();
+    assert!(probe_file(&source, 1).1.is_some());
+    let report = go(&options(&card, &destination));
+    assert!(report.error.is_none(), "{report:?}");
+    assert_eq!(report.frames, 1);
+    assert_eq!(
+        std::fs::read(destination.join("image.jxl")).unwrap(),
+        std::fs::read(source).unwrap(),
+    );
+    greycard_render::testing::remove_dir_retry(&root);
+}
+
+#[test]
 fn time_tokens_import_milliseconds_and_resolve_collisions() {
     use greycard_library::fixture::{R5, write_frame_with_subseconds};
     let root = dir("time-tokens");

@@ -1929,6 +1929,10 @@ export component App inherits Window {
     // Raised for a snapshot: Auto's menu of presets, open.
     in-out property <bool> wb-presets-shown: false;
     callback light-auto();
+    in-out property <bool> block-non-raw-auto: true;
+    in-out property <float> non-raw-auto-strength: 30;
+    callback block-non-raw-auto-changed();
+    callback non-raw-auto-strength-changed();
     // As shot switched on the panel (`panel::color`): on, the
     // sliders go back to the camera's white.
     callback as-shot-toggled();
@@ -5148,6 +5152,9 @@ export component App inherits Window {
                                     target-name <=> root.target-name;
                                     raw-input: root.raw-input;
                                     auto-shown: root.target == 0;
+                                    block-non-raw-auto: root.block-non-raw-auto;
+                                    non-raw-auto-strength <=> root.non-raw-auto-strength;
+                                    non-raw-auto-strength-changed => { root.non-raw-auto-strength-changed(); }
                                     light-auto => { root.light-auto(); }
                                     view-changed => { root.view-changed(); }
                                     highlight-fill <=> root.highlight-fill;
@@ -7543,6 +7550,8 @@ export component App inherits Window {
         lens-on-new-changed => { root.lens-on-new-changed(); }
         neutral-pictures <=> root.neutral-pictures;
         neutral-pictures-changed => { root.neutral-pictures-changed(); }
+        block-non-raw-auto <=> root.block-non-raw-auto;
+        block-non-raw-auto-changed => { root.block-non-raw-auto-changed(); }
         fill-choice <=> root.fill-choice;
         fill-why-not: root.fill-why-not;
         fill-chosen(c) => { root.fill-chosen(c); }

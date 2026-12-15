@@ -8,6 +8,7 @@ use std::path::PathBuf;
 #[cfg(any(test, feature = "testing"))]
 use std::sync::Mutex;
 
+use greycard_core::picture::{self, JxlThumbnail, ToSrgb};
 use greycard_core::raw::Orientation;
 
 /// The files read for a camera picture, for the tests that say a frame
@@ -40,6 +41,22 @@ fn camera_picture_sized(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(path.to_path_buf());
+    if picture::is_jxl_path(path) {
+        let (samples, icc) = match long_edge {
+            Some(edge) => match picture::jxl_thumbnail_path(path, edge)? {
+                JxlThumbnail::Ready(w, h, rgb) => {
+                    let image = image::RgbImage::from_raw(w, h, rgb)
+                        .ok_or_else(|| anyhow::anyhow!("invalid JPEG XL preview buffer"))?;
+                    return Ok((image, Orientation::Normal));
+                }
+                JxlThumbnail::Samples(samples, icc) => (samples, icc),
+            },
+            None => picture::jxl_samples_path(path)?,
+        };
+        let to_srgb = ToSrgb::of_profile(Some(&icc))?;
+        // The JPEG XL decoder has already applied the codestream orientation.
+        return Ok((to_srgb.rgb8(&samples), Orientation::Normal));
+    }
     if greycard_core::picture::is_picture_path(path) {
         // The picture module's reader for the tag: one answer a file,
         // so the loupe, the strip and the develop cannot disagree

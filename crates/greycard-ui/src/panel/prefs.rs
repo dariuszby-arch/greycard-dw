@@ -1252,6 +1252,23 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             }
         });
     }
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_block_non_raw_auto_changed(move || {
+            if let Some(app) = app_weak.upgrade() {
+                keep(&state.borrow(), |s| s.block_non_raw_auto = app.get_block_non_raw_auto());
+            }
+        });
+    }
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_non_raw_auto_strength_changed(move || {
+            if let Some(app) = app_weak.upgrade() {
+                let strength = app.get_non_raw_auto_strength().round().clamp(0.0, 100.0) as u8;
+                keep(&state.borrow(), |s| s.non_raw_auto_strength = strength);
+            }
+        });
+    }
     // The author and copyright every export carries: kept as typed,
     // and the next export writes them.
     {

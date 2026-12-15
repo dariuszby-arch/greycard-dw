@@ -545,31 +545,34 @@ pub(crate) fn loading_words(read: usize, total: usize, waiting: Option<&str>) ->
     )
 }
 
+/// The folder behind an ordinary view, including a view opened by
+/// handing the editor a file instead of opening the folder directly.
+pub(super) fn flat_folder(st: &State) -> Option<&Path> {
+    let current = st.current.and_then(|cell| st.file_at(cell));
+    let dir = st.views.library.active_directory.as_deref().or_else(|| {
+        st.files
+            .iter()
+            .enumerate()
+            .find(|(i, _)| Some(*i) != current)
+            .map(|(_, file)| file)
+            .or(st.files.first())
+            .and_then(|file| file.parent())
+    })?;
+    // Files handed over from different folders form their own list.
+    // The frame on screen may be elsewhere, followed there by a move.
+    st.files
+        .iter()
+        .enumerate()
+        .all(|(i, file)| Some(i) == current || file.parent() == Some(dir))
+        .then_some(dir)
+}
+
 /// The read for the browser's list as it is, from the folder or from
 /// the index. None when there is nothing to read it from.
 pub(super) fn ask(st: &State) -> Option<Look> {
     let (source, roots) = match &st.views.view {
         View::Folder => {
-            let dir = st.views.library.active_directory.clone().or_else(|| st
-                .files
-                .iter()
-                .enumerate()
-                .find(|(i, _)| Some(*i) != st.current)
-                .map(|(_, f)| f)
-                .or(st.files.first())
-                .and_then(|f| f.parent())
-                .map(Path::to_path_buf))?;
-            // A list the desktop handed over, files from here and
-            // there, is not a folder's to read again. The frame on
-            // screen may be elsewhere, followed there by a move.
-            let elsewhere = st
-                .files
-                .iter()
-                .enumerate()
-                .any(|(i, f)| Some(i) != st.current && f.parent() != Some(dir.as_path()));
-            if elsewhere {
-                return None;
-            }
+            let dir = flat_folder(st)?.to_path_buf();
             // A folder's view looks at no root: a root gone away (a
             // share that does not answer) is none of its business.
             (Source::Folder(dir), Vec::new())

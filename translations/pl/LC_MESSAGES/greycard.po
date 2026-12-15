@@ -1457,6 +1457,14 @@ msgid "LIGHT"
 msgstr "ŚWIATŁO"
 
 #: crates/greycard-slint/ui/panel/edit.slint
+msgid "Auto intensity"
+msgstr "Intensywność Auto"
+
+#: crates/greycard-slint/ui/panel/settings-sheet.slint
+msgid "Block Auto for non-RAW files"
+msgstr "Blokuj przycisk Auto dla plików innych niż RAW"
+
+#: crates/greycard-slint/ui/panel/edit.slint
 msgid "Exposure"
 msgstr "Ekspozycja"
 
