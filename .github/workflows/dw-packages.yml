@@ -1,4 +1,8 @@
 name: Greycard DW packages
+# Superseded DW5 revisions must not build in parallel with the fix.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name == 'feat/dw5-jxl-windows-folder' }}
 permissions:
   contents: read
 env:
@@ -140,6 +144,7 @@ jobs:
     - name: DW5 adaptive JXL memory budget
       run: cargo test --locked --release -p greycard-core --lib dw5_jxl_memory_budget_scales_and_stays_bounded -- --nocapture
     - name: DW5 large JXL (96 Mpix) editor and thumbnail
+      shell: bash
       run: |
         set -euo pipefail
         mkdir -p target/dw-runtime
