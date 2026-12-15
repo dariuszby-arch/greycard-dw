@@ -863,6 +863,27 @@ where
     Ok(decoder)
 }
 
+/// Tell the JXL decoder the machine's physical memory, as the raw read gate is told.
+pub(crate) fn set_jxl_physical_memory(bytes: u64) {
+    jxl::set_physical_memory(bytes);
+}
+
+/// The existing DW4 samples for a small image, or a large image
+/// streamed directly into a small sRGB tile.
+pub enum JxlThumbnail {
+    Samples(DynamicImage, Vec<u8>),
+    Ready(u32, u32, Vec<u8>),
+}
+
+pub fn jxl_thumbnail_path(path: &Path, size: u32) -> Result<JxlThumbnail> {
+    let bytes = std::fs::read(path)?;
+    if let Some((w, h, rgb)) = jxl::large_thumbnail(&bytes, size)? {
+        return Ok(JxlThumbnail::Ready(w, h, rgb));
+    }
+    let samples = jxl::decode(&bytes)?;
+    Ok(JxlThumbnail::Samples(samples.image, samples.icc))
+}
+
 /// Read upright JPEG XL samples for thumbnails, using the same decoder as the editor.
 pub fn jxl_samples_path(path: &Path) -> Result<(DynamicImage, Vec<u8>)> {
     let samples = jxl::decode(&std::fs::read(path)?)?;
