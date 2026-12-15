@@ -366,3 +366,40 @@ impl Shoot {
         crate::testing::remove_dir_retry(&self.dir);
     }
 }
+
+
+/// Real on-disk insertion and removal, through the same debounced scan
+/// and ordinary folder merge used by the running editor.
+#[test]
+fn dw5_active_folder_external_copy_updates_open_listing() {
+    let dir = scratch("dw5-active-folder");
+    std::fs::create_dir_all(&dir).unwrap();
+    let files = frames(&dir, &["a.tif"]);
+    let app = window(0);
+    let (state, worker) = state_for(&app, Vec::new());
+    open_listing(&state, &app, &worker, Listing::Folder(dir.clone()), Select::Row(0));
+    land_all(&state, &app, &worker);
+    assert_eq!(state.borrow().files, files);
+    assert_eq!(state.borrow().views.library.active_directory.as_deref(), Some(dir.as_path()));
+    super::active_folder::test_scan(&state, &app, &dir);
+    super::active_folder::test_scan(&state, &app, &dir);
+    land_all(&state, &app, &worker);
+
+    let added = frames(&dir, &["b.tif"]);
+    super::active_folder::test_scan(&state, &app, &dir);
+    assert!(!state.borrow().files.contains(&added[0]));
+    super::active_folder::test_scan(&state, &app, &dir);
+    land_all(&state, &app, &worker);
+    assert!(state.borrow().files.contains(&files[0]));
+    assert!(state.borrow().files.contains(&added[0]));
+
+    std::fs::remove_file(&added[0]).unwrap();
+    super::active_folder::test_scan(&state, &app, &dir);
+    super::active_folder::test_scan(&state, &app, &dir);
+    land_all(&state, &app, &worker);
+    assert!(!state.borrow().files.contains(&added[0]));
+    assert!(state.borrow().files.contains(&files[0]));
+    drop(state);
+    drop(worker);
+    greycard_core::testing::remove_dir_retry(&dir);
+}
