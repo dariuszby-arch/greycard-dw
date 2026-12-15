@@ -411,11 +411,14 @@ fn dw6_active_folder_from_opened_file_tracks_jxl_rename_and_overwrite() {
     let files = frames(&dir, &["a.tif"]);
     let app = window(0);
     let (state, worker) = state_for(&app, Vec::new());
+    // The test window has no rendering setup callback to open the first row.
+    state.borrow_mut().launch.setup_ran = true;
     open_listing(&state, &app, &worker, Listing::Files(files.clone()), Select::Row(0));
     land_all(&state, &app, &worker);
     assert!(state.borrow().views.library.active_directory.is_none());
     let selected = {
         let st = state.borrow();
+        assert_eq!(st.current.and_then(|c| st.path_at(c)), Some(&files[0]));
         st.current.and_then(|c| st.key_of(c))
     };
     assert!(selected.is_some());

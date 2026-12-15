@@ -79,7 +79,7 @@ jobs:
       run: |
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build Windows
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -166,7 +166,7 @@ jobs:
       run: |
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build for MX 23
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
