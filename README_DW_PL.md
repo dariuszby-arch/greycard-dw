@@ -1,4 +1,32 @@
-# Greycard DW 0.14.1-dw5 — wersja eksperymentalna
+# Greycard DW — status wydań i dokumentacja
+
+## DW6 FIX2 — potwierdzone działanie Windows i MX Linux
+
+Stan zapisany **17.12.2026** (Europe/Warsaw).
+
+Użytkownik potwierdził poprawne działanie **Greycard DW6 FIX2 (0.14.1-dw6)**
+zarówno na Windows, jak i MX Linux. Potwierdzenie dla MX Linux:
+„wersja na MX Linux tez dziala ok”.
+Zakres tego wpisu: ogólne potwierdzenie praktycznego działania programu przez użytkownika.
+
+| Platforma | Status użytkownika | Paczka |
+| --- | --- | --- |
+| Windows x64 | Działa poprawnie | [Greycard_DW_0.14.1-dw6_Windows_x64.zip](https://github.com/dariuszby-arch/greycard-dw/releases/download/v0.14.1-dw6-fix2/Greycard_DW_0.14.1-dw6_Windows_x64.zip) |
+| MX Linux x86_64 | Działa poprawnie; potwierdzono 17.12.2026 | [Greycard-DW-MX — artefakt kompilacji nr 22](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49678949467/artifacts/16948709866) |
+
+- [Kompilacja i testy nr 22](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49678949467):
+  Windows i MX Linux zakończone sukcesem; paczki utworzone 16.12.2026.
+- Kod wydania: commit `4658ea2d5169099a79b095d21833f59d797c2a24`,
+  gałąź `feat/dw6-jxl-auto-refresh`.
+- [Opublikowane wydanie Windows: v0.14.1-dw6-fix2](https://github.com/dariuszby-arch/greycard-dw/releases/tag/v0.14.1-dw6-fix2).
+  Paczka MX Linux jest dostępna w artefaktach kompilacji nr 22.
+
+Poniższe opisy DW5 i starszych wersji są dokumentacją historyczną.
+Ten wpis zapisuje potwierdzenie użytkownika; kod wydania DW6 FIX2 wskazano powyżej.
+
+---
+
+## Historia DW5 — 0.14.1-dw5
 
 ## DW5 (15.12.2026) — Windows/JPEG XL i odświeżanie katalogu
 
