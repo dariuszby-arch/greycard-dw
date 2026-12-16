@@ -1,0 +1,85 @@
+name: Publish Greycard DW6 FIX2 for Windows
+on:
+  push:
+    branches: [release/dw6-fix2-windows]
+    paths: [.github/workflows/publish-dw6-fix2-windows.yml]
+concurrency: greycard-dw6-fix2-windows-release
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'dariuszby-arch/greycard-dw'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v0.14.1-dw6-fix2
+      SOURCE_SHA: 4658ea2d5169099a79b095d21833f59d797c2a24
+      ARTIFACT_ID: '16950891669'
+      ARTIFACT_SHA: 6db12b11f7e2bebebde210178daca9f31b6a6aa81cf37060f6d429e7aee323ee
+      PACKAGE: Greycard_DW_0.14.1-dw6_Windows_x64.zip
+    steps:
+      - name: Verify the tested Windows package and publish it
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cd "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > artifact.zip
+          printf '%s  artifact.zip\n' "$ARTIFACT_SHA" | sha256sum --check
+          unzip -p artifact.zip "$PACKAGE" > "$PACKAGE"
+          python3 - "$PACKAGE" <<'PY'
+          from pathlib import Path
+          from sys import argv
+          from zipfile import ZipFile
+
+          package = Path(argv[1])
+          with ZipFile(package) as archive:
+              root = package.stem
+              names = set(archive.namelist())
+              for entry in ('Greycard_DW.exe', 'dw-ffmpeg/ffmpeg.exe', 'dw-ffmpeg/ffprobe.exe'):
+                  assert f'{root}/{entry}' in names, entry
+              bad = archive.testzip()
+              assert bad is None, bad
+          PY
+          digest=$(sha256sum "$PACKAGE" | cut -d ' ' -f 1)
+
+          cat > notes.md <<'NOTES'
+          Przenośna wersja Greycard DW6 FIX2 dla Windows x64.
+
+          - Odczyt JPEG-XL do sprawdzonego rozmiaru 12 000 × 8 000 px, w tym w Selekcji i na miniaturach.
+          - Automatyczne odświeżanie miniatur po dodaniu, nadpisaniu, zmianie nazwy lub usunięciu zdjęcia.
+          - Funkcja Auto w panelu Światło dla JPEG, TIFF, JXL i innych plików spoza RAW. Domyślna blokada jest w Ustawienia → Edycja → Światło. Po odblokowaniu dostępny jest suwak intensywności 0–100%, domyślnie 30%.
+
+          Rozpakuj cały ZIP i uruchom `Greycard_DW.exe`. Folder `dw-ffmpeg` zawiera FFmpeg i FFprobe.
+
+          [Kompilacja i testy nr 22](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49678949467)
+          NOTES
+          printf '\nSHA-256 paczki Windows: `%s`\n' "$digest" >> notes.md
+
+          find_release() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.tag_name == "v0.14.1-dw6-fix2")'
+          }
+          release=$(find_release)
+          if [[ -z "$release" ]]; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+              --title 'Greycard DW6 FIX2 – Windows x64' --notes-file notes.md --draft
+            release=$(find_release)
+          fi
+          jq -e --arg sha "$SOURCE_SHA" '.target_commitish == $sha' <<< "$release" > /dev/null
+          release_id=$(jq -er '.id' <<< "$release")
+          draft=$(jq -r '.draft' <<< "$release")
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets")
+          if [[ $(jq 'length' <<< "$assets") == 0 && "$draft" == true ]]; then
+            gh release upload "$TAG" "$PACKAGE" --repo "$GITHUB_REPOSITORY"
+            assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets")
+          fi
+          jq -e --arg name "$PACKAGE" --arg sum "sha256:$digest" \
+            'length == 1 and .[0].name == $name and .[0].state == "uploaded" and .[0].digest == $sum' \
+            <<< "$assets" > /dev/null
+          if [[ "$draft" == true ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi
+          printf 'Published: https://github.com/%s/releases/tag/%s\n' "$GITHUB_REPOSITORY" "$TAG"
