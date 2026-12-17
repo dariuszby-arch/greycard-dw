@@ -13,7 +13,6 @@ fn dw7_dng_skip_warp_is_clickable_with_lens_off_and_no_profile() {
     let (state, _worker) =
         crate::testing::state_for(&app, vec![std::path::PathBuf::from("/nowhere/a.dng")]);
     app.invoke_select(0);
-    app.set_shown_tab("Develop".into());
     for (_, _, set) in FOLDS {
         set(&app, true);
     }
