@@ -5,6 +5,10 @@ name: DW7 validation
     - feat/dw7-dng-geometry-switch
     paths:
     - '.github/workflows/dw7-checks.yml'
+    - 'crates/**'
+    - 'Cargo.toml'
+    - 'Cargo.lock'
+    - 'translations/**'
   workflow_dispatch: null
 permissions:
   contents: read
