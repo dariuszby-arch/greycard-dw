@@ -25,7 +25,7 @@ jobs:
     - name: Build dependencies
       run: |
         apt-get update
-        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev
+        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 util-linux passwd liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
     - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
       with:
@@ -42,8 +42,14 @@ jobs:
           echo "::warning::The DW6 baseline has existing formatting differences; changed Rust files were checked separately."
           cat workspace-format.log
         fi
+    - name: Prepare unprivileged test user
+      run: |
+        useradd --create-home --user-group dw7-checks
+        chown -R dw7-checks:dw7-checks "$GITHUB_WORKSPACE" "$CARGO_HOME" "${RUSTUP_HOME:-$HOME/.rustup}"
     - name: Workspace tests
-      run: cargo test --locked --workspace -- --test-threads=1
+      run: |
+        runuser -u dw7-checks -- env RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="$CARGO_HOME" PATH="$PATH" "$CARGO_HOME/bin/cargo" test --locked --workspace -- --test-threads=1
     - name: Clippy on all targets
       if: always()
-      run: cargo clippy --locked --all-targets
+      run: |
+        runuser -u dw7-checks -- env RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="$CARGO_HOME" PATH="$PATH" "$CARGO_HOME/bin/cargo" clippy --locked --all-targets
