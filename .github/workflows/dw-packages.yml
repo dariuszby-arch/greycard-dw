@@ -1,4 +1,7 @@
 name: Greycard DW packages
+# DW7 test packages keep image-processing crates optimized. UI crates use
+# opt-level 0 to shorten test builds. ElementHandle inspection requires Slint
+# debug metadata and runs in the separate debug workspace validation.
 # Superseded revisions on the active development branches can be cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -82,12 +85,12 @@ jobs:
       env:
         CARGO_BUILD_JOBS: '1'
       run: |
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw7_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw7_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture --skip dw7_dng_skip_warp_is_clickable_with_lens_off_and_no_profile
     - name: Build Windows
-      run: cargo build --locked --release -p greycard-ui -p greycard-cli
+      run: cargo build --locked --release -p greycard-ui -p greycard-cli --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0'
     - name: Package notices
       run: |
         cargo install cargo-about --locked --version 0.9.3 --features cli
@@ -175,12 +178,12 @@ jobs:
       env:
         CARGO_BUILD_JOBS: '1'
       run: |
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
-        cargo test --locked --release -p greycard-ui --bin greycard-ui dw7_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw7_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --nocapture --skip dw7_dng_skip_warp_is_clickable_with_lens_off_and_no_profile
     - name: Build for MX 23
-      run: cargo build --locked --release -p greycard-ui -p greycard-cli
+      run: cargo build --locked --release -p greycard-ui -p greycard-cli --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0'
     - name: Package notices
       run: |
         cargo install cargo-about --locked --version 0.9.3 --features cli
