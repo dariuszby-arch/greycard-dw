@@ -7,6 +7,8 @@ Kompilacja [CI nr 26](https://github.com/dariuszby-arch/greycard-dw/actions/runs
 - [MX Linux — AppImage](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49958118482/artifacts/17076073860)
 - [Windows x64 — Portable ZIP](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49958118482/artifacts/17077681327)
 
+**Test ręczny (17.12.2026).** Na MX Linux potwierdzono działanie wersji AppImage i przełącznika „Pomiń wbudowaną korekcję geometrii DNG”.
+
 Artefakty są dostępne do 17.03.2027. Rozpakuj pobrany ZIP z GitHub Actions; na MX uruchom znajdujący się w nim plik AppImage, a na Windows rozpakuj również wewnętrzną paczkę programu.
 
 Testy pakietów przeszły: pomijanie geometrii DNG w silniku, zapis ustawienia, odczyt i zapis kontrolki, regresje zapisanych edycji, odświeżanie GUI i JPEG XL 96 Mpix. Start spakowanej wersji także sprawdzono. Pełna kontrola projektu nr 3 zaliczyła Clippy; zatrzymała testy na istniejącym już w DW6 naruszeniu reguły `no_window_test_renames_bare` (`roots/tests/mod.rs:449`, ten sam blob w DW6 i DW7). Dlatego nie oznaczamy całego zestawu jako zaliczonego. Osobna [kontrola nr 4](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49968806946) sprawdza kliknięcie kontrolki z metadanymi debug Slint przed szerszymi testami.
