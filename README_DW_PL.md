@@ -2,6 +2,8 @@
 
 ## DW7 (17.12.2026) — opcjonalna korekcja geometrii DNG
 
+Rozszerzona instrukcja DW7 w języku polskim i angielskim jest dostępna w formacie DOCX. [Greycard_main_changes.zip](docs/Greycard_main_changes.zip)
+
 Kompilacja [CI nr 26](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49958118482) zakończona sukcesem na obu platformach; kod paczek: `1dba18a35881824090130d0674f69cab26023a68`.
 
 - [MX Linux — AppImage](https://github.com/dariuszby-arch/greycard-dw/actions/runs/49958118482/artifacts/17076073860)
