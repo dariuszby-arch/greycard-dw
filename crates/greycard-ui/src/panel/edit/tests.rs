@@ -5,6 +5,8 @@ use crate::testing::window;
 
 #[test]
 fn dw7_dng_skip_warp_is_clickable_with_lens_off_and_no_profile() {
+    use i_slint_backend_testing::ElementHandle;
+
     let app = window(1);
     app.window()
         .set_size(slint::LogicalSize::new(1500.0, 2400.0));
@@ -22,7 +24,13 @@ fn dw7_dng_skip_warp_is_clickable_with_lens_off_and_no_profile() {
     assert!(app.get_dng_open());
     assert!(!app.get_lens_dng_skip_warp());
     let click_switch = || {
-        let (at, size) = crate::testing::by_id(&app, "LensSection::dng-skip-warp-switch");
+        let label = crate::tr!("Skip embedded DNG geometry correction");
+        let control = ElementHandle::find_by_accessible_label(&app, &label)
+            .next()
+            .expect("the DNG geometry switch");
+        assert_eq!(control.accessible_enabled(), Some(true));
+        let at = control.absolute_position();
+        let size = control.size();
         crate::testing::click(&app, at.x + 8.0, at.y + size.height / 2.0);
     };
     click_switch();
