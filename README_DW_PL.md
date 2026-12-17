@@ -2,6 +2,11 @@
 
 ## DW7 (17.12.2026) — opcjonalna korekcja geometrii DNG
 
+Paczka testowa używa szybszej kompilacji samego interfejsu (UI i Slint:
+opt-level 0). Silnik obrazu, renderowanie i kodery zachowują optymalizację
+wersji release. Test kliknięcia kontrolki działa w osobnej kompilacji
+deweloperskiej z metadanymi Slint; test paczki sprawdza odczyt i zapis ustawienia.
+
 W panelu **Obiektyw** dodano przełącznik **Pomiń wbudowaną korekcję
 geometrii DNG**. Domyślnie odznaczony, z zapisem osobno dla każdego
 zdjęcia. Odznaczenie przywraca dotychczasowe przetwarzanie.
