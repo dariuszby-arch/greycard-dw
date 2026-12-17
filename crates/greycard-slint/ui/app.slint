@@ -2406,6 +2406,8 @@ export component App inherits Window {
         if (!root.lens-filter-focused) { root.lens-rows-changed(); }
     }
     in-out property <bool> lens-profile-on: true;
+    in property <bool> dng-open: false;
+    in-out property <bool> lens-dng-skip-warp: false;
     in-out property <bool> lens-distortion: true;
     in-out property <bool> lens-ca: true;
     // The frame's aberration is measured on its mosaic, and the
@@ -5441,6 +5443,8 @@ export component App inherits Window {
                                     lens-filter <=> root.lens-filter;
                                     lens-rows-changed => { root.lens-rows-changed(); }
                                     lens-profile-on <=> root.lens-profile-on;
+                                    dng-open: root.dng-open;
+                                    lens-dng-skip-warp <=> root.lens-dng-skip-warp;
                                     lens-distortion <=> root.lens-distortion;
                                     lens-ca <=> root.lens-ca;
                                     lens-ca-measured: root.lens-ca-measured;

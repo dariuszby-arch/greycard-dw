@@ -783,6 +783,7 @@ pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
         enabled: app.get_lens_enabled(),
         profile: app.get_lens_profile_on(),
         chosen: greycard_edit::LensChoice::from_key(app.get_lens_choice().as_str()),
+        dng_skip_warp: app.get_lens_dng_skip_warp(),
         distortion: app.get_lens_distortion(),
         chromatic_aberration: app.get_lens_ca(),
         vignetting: app.get_lens_vignetting(),
@@ -900,6 +901,13 @@ pub(crate) fn show_white(st: &State, edit: &Edit, app: &App) {
     // sliders as.
     let picture = crate::panel::color::open_is_picture(st);
     app.set_picture_open(picture);
+    app.set_dng_open(
+        st.current
+            .and_then(|c| st.path_at(c))
+            .and_then(|p| p.extension())
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("dng")),
+    );
     app.set_monochrome_open(crate::panel::color::open_is_monochrome(st));
     // A white of the other kind develops as none, so it shows as As shot:
     // a kelvin light on a picture (a paste from before a picture had a
@@ -1077,6 +1085,7 @@ pub(crate) fn show_edit(st: &State, edit: &Edit, app: &App, target: Option<usize
     ));
     app.set_lens_enabled(edit.lens.enabled);
     app.set_lens_profile_on(edit.lens.profile);
+    app.set_lens_dng_skip_warp(edit.lens.dng_skip_warp);
     crate::panel::assets::show_lens(
         &st.develop.lens,
         &st.develop.lens_options,

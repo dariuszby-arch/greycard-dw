@@ -596,6 +596,32 @@ database entries have no vignetting; resting the pointer on it says
 so. Its setting is kept for a lens
 that has it.
 
+### Skip embedded DNG geometry correction (DW)
+
+For a DNG that becomes bowed after the embedded preview is replaced by
+Greycard's develop, try **Skip embedded DNG geometry correction** in the
+Lens section. It is off by default and saved with this photograph's edit.
+Uncheck it to restore the previous handling.
+
+This switch skips only the geometry correction stored inside the DNG;
+it remains available with the Lens section off and without a lens profile.
+The profile's corrections still follow the section's usual switches:
+
+| Embedded DNG correction skipped | Lens section | Geometry corrections |
+| --- | --- | --- |
+| No (default) | On or off | Existing behavior, including the DNG's own geometry correction |
+| Yes | Off | No embedded warp or lens-profile correction |
+| Yes | On | The selected lens profile and manual corrections, without the embedded warp |
+
+If you want profile correction, select the same lens as for the original
+RAW and enable Profile and Distortion. The viewport, edited thumbnails
+and export use the same choice. Ordinary RAW files and rendered images
+keep their existing processing. Merging input frames keeps its existing
+handling too. The option does not change the DNG file or its embedded
+preview, white balance, color matrices, gain maps or bad-pixel repair.
+A report of double correction is still a hypothesis until the actual
+RAW/DNG pair is compared; this switch provides a reversible test.
+
 ### By hand
 
 - **Manual** corrects distortion on top of the profile.

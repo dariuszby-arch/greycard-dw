@@ -66,6 +66,11 @@ pub struct Lens {
     #[serde(skip_serializing_if = "LensChoice::is_from_file")]
     #[serde(deserialize_with = "crate::meta::newer_loose")]
     pub chosen: LensChoice,
+    /// Skip a DNG's embedded geometric lens correction independently
+    /// of the profile section's switch. Off by default and omitted
+    /// then, preserving existing sidecars and develop keys.
+    #[serde(skip_serializing_if = "is_false")]
+    pub dng_skip_warp: bool,
     pub distortion: bool,
     pub chromatic_aberration: bool,
     pub vignetting: bool,
@@ -110,6 +115,7 @@ impl Default for Lens {
             enabled: true,
             profile: true,
             chosen: LensChoice::FromFile,
+            dng_skip_warp: false,
             distortion: true,
             chromatic_aberration: true,
             vignetting: true,
@@ -129,6 +135,10 @@ impl Default for Lens {
             defringe_green_amount: 1.0,
         }
     }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// What a file's own correction of its lens covers: a DNG's warps (its
@@ -334,6 +344,47 @@ impl Lens {
 mod tests {
     use super::*;
     use greycard_core::develop::lens::Vignetting;
+
+    #[test]
+    fn dw7_dng_skip_warp_is_optional_saved_and_reversible() {
+        let old: Lens = serde_json::from_str("{}").unwrap();
+        assert!(!old.dng_skip_warp);
+        assert!(
+            serde_json::to_value(&old)
+                .unwrap()
+                .get("dng_skip_warp")
+                .is_none()
+        );
+
+        let mut sidecar = crate::Sidecar::default();
+        let initial = sidecar.current.clone();
+        let key = initial.develop_key_with(&[], None);
+        let mut edit = initial.clone();
+        edit.lens.dng_skip_warp = true;
+        sidecar.record(edit);
+        assert_ne!(sidecar.current.develop_key_with(&[], None), key);
+        let json = serde_json::to_string(&sidecar).unwrap();
+        let mut read = crate::sidecar::plain(&json).unwrap();
+        assert!(read.current.lens.dng_skip_warp);
+        let mut edit = read.current.clone();
+        edit.lens.dng_skip_warp = false;
+        read.record(edit);
+        assert_eq!(read.current, initial);
+        assert_eq!(read.current.develop_key_with(&[], None), key);
+        assert!(
+            serde_json::to_value(&read.current.lens)
+                .unwrap()
+                .get("dng_skip_warp")
+                .is_none()
+        );
+        // The embedded warp has its own switch even when Lens is off:
+        // changing it must invalidate the rendered picture's cache.
+        let mut disabled = crate::Edit::default();
+        disabled.lens.enabled = false;
+        let before = disabled.develop_key_with(&[], None);
+        disabled.lens.dng_skip_warp = true;
+        assert_ne!(disabled.develop_key_with(&[], None), before);
+    }
 
     /// Over a file that corrects its own distortion, the file's lens's
     /// profile gives up its distortion, and its aberration too when the

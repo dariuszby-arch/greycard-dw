@@ -3,6 +3,13 @@
 What's new in each version, newest first. Each item links to the
 design note behind it.
 
+## 0.14.1-dw7 — test build, 2026-12-17
+
+- DNG files have an optional **Skip embedded DNG geometry correction**
+  switch, saved per photograph and available even with Lens off. It is
+  unchecked by default; unchecking restores existing handling
+  ([§860](https://github.com/dariuszby-arch/greycard-dw/blob/feat/dw7-dng-geometry-switch/docs/notes/860-an-optional-dng-geometry-switch.md)).
+
 ## 0.14.1, 2026-12-12
 
 The first release with a signed Windows installer, with fixes for

@@ -639,6 +639,7 @@ fn lens_tree(l: &Lens) -> Value {
         enabled,
         profile,
         chosen => en_of(lens_choice_enum),
+        dng_skip_warp,
         distortion,
         chromatic_aberration,
         vignetting,

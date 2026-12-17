@@ -2,7 +2,7 @@ name: Greycard DW packages
 # Superseded revisions on the active development branches can be cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_name == 'feat/dw5-jxl-windows-folder' || github.ref_name == 'feat/dw6-jxl-auto-refresh' }}
+  cancel-in-progress: ${{ github.ref_name == 'feat/dw5-jxl-windows-folder' || github.ref_name == 'feat/dw6-jxl-auto-refresh' || github.ref_name == 'feat/dw7-dng-geometry-switch' }}
 permissions:
   contents: read
 env:
@@ -67,6 +67,11 @@ jobs:
         rm target/dw-runtime/large96.jxl
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
+    - name: DW7 DNG geometry switch and saved edits
+      run: |
+        cargo test --locked --release -p greycard-edit --lib dw7_ -- --nocapture
+        cargo test --locked --release -p greycard-engine --lib dw7_ -- --nocapture
+        cargo test --locked --release -p greycard-core --lib opcodes::tests -- --nocapture
     - name: Preserve saved edits and RAW defaults
       run: |
         cargo test --locked --release -p greycard-edit --lib dw3_ -- --nocapture
@@ -80,6 +85,7 @@ jobs:
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw7_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build Windows
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -104,7 +110,7 @@ jobs:
         target/release/greycard-ui.exe --version
         # Verify the actual staged application resolves its own bundled
         # encoder, not a system tool, and writes RGB16/XYB.
-        stage=dist-dw/Greycard_DW_0.14.1-dw6_Windows_x64
+        stage=dist-dw/Greycard_DW_0.14.1-dw7_Windows_x64
         test -f "$stage/dw-ffmpeg/ffmpeg.exe"
         test -f "$stage/dw-ffmpeg/ffprobe.exe"
         "$stage/dw-ffmpeg/ffmpeg.exe" -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=320x200:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v tiff -update 1 -y target/dw-runtime/fast-smoke.tif
@@ -154,6 +160,11 @@ jobs:
         rm target/dw-runtime/large96.jxl
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
+    - name: DW7 DNG geometry switch and saved edits
+      run: |
+        cargo test --locked --release -p greycard-edit --lib dw7_ -- --nocapture
+        cargo test --locked --release -p greycard-engine --lib dw7_ -- --nocapture
+        cargo test --locked --release -p greycard-core --lib opcodes::tests -- --nocapture
     - name: Preserve saved edits and RAW defaults
       run: |
         cargo test --locked --release -p greycard-edit --lib dw3_ -- --nocapture
@@ -167,6 +178,7 @@ jobs:
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw3_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --bin greycard-ui dw5_active_folder --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
         cargo test --locked --release -p greycard-ui --lib --bin greycard-ui dw6_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
+        cargo test --locked --release -p greycard-ui --bin greycard-ui dw7_ --config 'profile.release.package.greycard-ui.opt-level=0' -- --nocapture
     - name: Build for MX 23
       run: cargo build --locked --release -p greycard-ui -p greycard-cli
     - name: Package notices
@@ -189,8 +201,8 @@ jobs:
         chmod +x appimagetool runtime
         cd ../..
         python3 scripts/package-dw.py --platform mx --binaries target/release --runtime target/dw-runtime/onnxruntime-linux-x64-1.28.0/lib
-        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw6_MX_Linux_x86_64.AppImage
-        dist-dw/Greycard_DW_0.14.1-dw6_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
+        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw7_MX_Linux_x86_64.AppImage
+        dist-dw/Greycard_DW_0.14.1-dw7_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: Greycard-DW-MX
@@ -205,6 +217,7 @@ jobs:
     - perf/dw4-jxl-xyb
     - feat/dw5-jxl-windows-folder
     - feat/dw6-jxl-auto-refresh
+    - feat/dw7-dng-geometry-switch
     paths:
     - 'crates/**'
     - 'scripts/**'

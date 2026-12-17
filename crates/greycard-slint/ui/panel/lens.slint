@@ -27,6 +27,8 @@ export component LensSection inherits Section {
     in-out property <string> lens-filter;
     callback lens-rows-changed();
     in-out property <bool> lens-profile-on;
+    in property <bool> dng-open;
+    in-out property <bool> lens-dng-skip-warp;
     in-out property <bool> lens-distortion;
     in-out property <bool> lens-ca;
     in property <bool> lens-ca-measured;
@@ -257,6 +259,13 @@ export component LensSection inherits Section {
     // shades nothing, has nothing to apply: its switch stands down and
     // keeps its setting for a profile that has it, and says why.
     property <bool> profile-applies: root.lens-available && root.lens-profile-on;
+    if root.dng-open: dng-skip-warp-switch := Toggle {
+        label: @tr("Skip embedded DNG geometry correction");
+        column: LabelColumn.width;
+        tip: @tr("Skip the geometry correction stored in the DNG, even with Lens off. The lens profile remains controlled by Profile and Distortion. Leave unchecked for the usual correction.");
+        checked <=> root.lens-dng-skip-warp;
+        toggled => { root.develop-changed(); }
+    }
     // Lens section: a greyed correction switch's hover text
     property <string> no-data: @tr("Not in the lens profile.");
     distortion-switch := Toggle {

@@ -1,4 +1,25 @@
-# Greycard DW 0.14.1-dw6
+# Greycard DW 0.14.1-dw7 — wersja testowa
+
+## DW7 (17.12.2026) — opcjonalna korekcja geometrii DNG
+
+W panelu **Obiektyw** dodano przełącznik **Pomiń wbudowaną korekcję
+geometrii DNG**. Domyślnie odznaczony, z zapisem osobno dla każdego
+zdjęcia. Odznaczenie przywraca dotychczasowe przetwarzanie.
+
+- Aby sprawdzić DNG bez obu korekcji geometrii, zaznacz nową opcję i
+  wyłącz sekcję Obiektyw.
+- Aby zastosować sam profil, zaznacz nową opcję, włącz sekcję Obiektyw,
+  wybierz właściwy profil oraz włącz Profil i Dystorsję.
+- Opcja jest dostępna również przy wyłączonej sekcji Obiektyw i bez
+  zainstalowanego profilu. Nie zmienia oryginalnego DNG.
+- Podgląd, edytowane miniatury i eksport stosują ten sam wybór.
+- Przyczyna zniekształcenia konkretnego DNG z Adobe DNG Converter
+  pozostaje do weryfikacji na parze oryginalny RAW / DNG.
+
+Sprawdzona wersja **DW6 FIX2** pozostaje osobnym wydaniem. Użytkownik
+potwierdził jej poprawne działanie na Windows i MX Linux; potwierdzenie
+MX zapisano 17.12.2026.
+
 
 ## DW6 (15.12.2026)
 

@@ -1170,6 +1170,11 @@ pub fn stages(
     if let Purpose::MergeInput(merge) = purpose {
         return merge_input(edit, merge, facts);
     }
+    // Resolve the explicit DNG override before every consumer reads the
+    // file's warp or its CA: viewport, reduced previews and export must
+    // use the same geometry. The original decode facts stay untouched.
+    let warp_facts = dng_skip_warp_facts(edit, facts);
+    let facts = warp_facts.as_ref().unwrap_or(facts);
     let reduced = purpose.is_reduced();
     let bin = if reduced {
         facts.bin_under(&edit.geometry)
@@ -1691,6 +1696,21 @@ fn corrections(
         .unwrap_or_default();
     let profile = crate::lens::profile_correction((w, h), orientation, identity, lens, db);
     lens.corrections(profile)
+}
+
+/// A DNG's embedded geometric correction is independent of the lens
+/// section's switch. Let the user omit it even with Lens off and no
+/// profile installed. The profile's existing switches still decide
+/// whether it runs instead. Only DNGs carry a file warp.
+fn dng_skip_warp_facts(edit: &Edit, facts: &Facts) -> Option<Facts> {
+    if !edit.lens.dng_skip_warp || !matches!(facts.input, InputKind::Raw { warp: Some(_), .. }) {
+        return None;
+    }
+    let mut resolved = facts.clone();
+    if let InputKind::Raw { warp, .. } = &mut resolved.input {
+        *warp = None;
+    }
+    Some(resolved)
 }
 
 /// A whole number of quarter turns clockwise as an orientation, for
@@ -2819,6 +2839,119 @@ mod tests {
             ..Shot::default()
         };
         (db, shot)
+    }
+
+    #[test]
+    fn dw7_dng_skip_warp_replaces_the_warp_in_every_develop_and_off_restores_it() {
+        let (db, shot) = rf50();
+        let mut facts = phone();
+        facts.identity.shot = shot;
+        let original = facts.clone();
+        let off = Edit::default();
+        let mut on = off.clone();
+        on.lens.dng_skip_warp = true;
+        for purpose in [
+            Purpose::Viewport,
+            Purpose::Prefetch,
+            Purpose::Reduced,
+            Purpose::ModelsSee,
+            Purpose::Export(Default::default()),
+        ] {
+            let before = stages(&off, &purpose, &facts, Some(&db));
+            assert!(before.ops().any(|o| matches!(o, Stage::Warp(_))));
+            let changed = stages(&on, &purpose, &facts, Some(&db));
+            assert!(
+                !changed.ops().any(|o| matches!(o, Stage::Warp(_))),
+                "{purpose:?}"
+            );
+            assert!(
+                changed.ops().any(
+                    |o| matches!(o, Stage::Lens(c) if c.iter().any(|c| c.distortion.is_some()))
+                ),
+                "{purpose:?}"
+            );
+            let mut restored = on.clone();
+            restored.lens.dng_skip_warp = false;
+            assert_eq!(stages(&restored, &purpose, &facts, Some(&db)), before);
+        }
+        assert_eq!(facts, original, "cached decode facts are not changed");
+        assert!(
+            !same_base(&off, &on, &facts, Some(&db)),
+            "the base must be rebuilt"
+        );
+    }
+
+    #[test]
+    fn dw7_dng_skip_warp_works_without_a_profile_and_with_lens_off() {
+        let (db, shot) = rf50();
+        let mut facts = phone();
+        facts.identity.shot = shot;
+        let mut on = Edit::default();
+        on.lens.dng_skip_warp = true;
+        let omitted = |edit: &Edit, facts: &Facts, db: Option<&greycard_lens::Database>| {
+            let s = stages(edit, &Purpose::Viewport, facts, db);
+            assert!(!s.ops().any(|o| matches!(o, Stage::Warp(_))));
+        };
+        omitted(&on, &facts, None);
+        let mut unnamed = facts.clone();
+        unnamed.identity.shot.lens_model = None;
+        omitted(&on, &unnamed, Some(&db));
+        for i in 0..3 {
+            let mut disabled = on.clone();
+            match i {
+                0 => disabled.lens.enabled = false,
+                1 => disabled.lens.profile = false,
+                _ => disabled.lens.distortion = false,
+            }
+            omitted(&disabled, &facts, Some(&db));
+            if i == 0 {
+                let s = stages(&disabled, &Purpose::Viewport, &facts, Some(&db));
+                assert!(!s.ops().any(|o| matches!(o, Stage::Lens(_))));
+            }
+        }
+        // Ordinary RAWs, DNGs without an embedded warp, and rendered
+        // pictures retain their original stage list even after a paste.
+        let mut plain = raw(0);
+        plain.identity.shot = facts.identity.shot.clone();
+        let mut off = on.clone();
+        off.lens.dng_skip_warp = false;
+        for unchanged in [plain, picture(0)] {
+            assert_eq!(
+                stages(&on, &Purpose::Viewport, &unchanged, Some(&db)),
+                stages(&off, &Purpose::Viewport, &unchanged, Some(&db)),
+            );
+        }
+    }
+
+    #[test]
+    fn dw7_dng_skip_warp_resolves_ca_for_mosaic_and_linear_dngs() {
+        let (db, shot) = rf50();
+        let mut facts = phone();
+        facts.identity.shot = shot;
+        if let InputKind::Raw { warp: Some(w), .. } = &mut facts.input {
+            let plane = w.warps[0].planes[0].clone();
+            w.warps[0].planes = vec![plane.clone(), plane.clone(), plane];
+        }
+        let mut edit = Edit::default();
+        edit.lens.dng_skip_warp = true;
+        for linear in [false, true] {
+            let mut f = facts.clone();
+            if linear && let InputKind::Raw { pattern, .. } = &mut f.input {
+                *pattern = None;
+            }
+            let s = stages(&edit, &Purpose::Viewport, &f, Some(&db));
+            assert!(!s.ops().any(|o| matches!(o, Stage::Warp(_))));
+            assert_eq!(s.ops().any(|o| matches!(o, Stage::Ca(_))), !linear);
+            let c = s
+                .ops()
+                .find_map(|o| match o {
+                    Stage::Lens(c) => c.first(),
+                    _ => None,
+                })
+                .unwrap();
+            assert!(c.distortion.is_some() && c.vignetting.is_some());
+            assert_eq!(c.chromatic_aberration.is_some(), linear);
+        }
     }
 
     /// A picture starts with its lens profile's corrections off, the

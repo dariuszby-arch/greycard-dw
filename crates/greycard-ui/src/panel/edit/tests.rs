@@ -3,6 +3,67 @@ use slint::Model;
 use super::*;
 use crate::testing::window;
 
+#[test]
+fn dw7_dng_skip_warp_is_clickable_with_lens_off_and_no_profile() {
+    let app = window(1);
+    app.window()
+        .set_size(slint::LogicalSize::new(1500.0, 2400.0));
+    let (state, _worker) =
+        crate::testing::state_for(&app, vec![std::path::PathBuf::from("/nowhere/a.dng")]);
+    app.invoke_select(0);
+    app.set_shown_tab("Develop".into());
+    for (_, _, set) in FOLDS {
+        set(&app, true);
+    }
+    app.set_collapsed_lens(false);
+    app.set_lens_enabled(false);
+    app.set_lens_available(false);
+    crate::testing::settle(&app);
+    assert!(app.get_dng_open());
+    assert!(!app.get_lens_dng_skip_warp());
+    let click_switch = || {
+        let (at, size) = crate::testing::by_id(&app, "LensSection::dng-skip-warp-switch");
+        crate::testing::click(&app, at.x + 8.0, at.y + size.height / 2.0);
+    };
+    click_switch();
+    crate::testing::settle(&app);
+    assert!(app.get_lens_dng_skip_warp());
+    assert!(!app.get_lens_enabled());
+    let edit = read_edit(&app, &state.borrow().develop.edit, None);
+    assert!(edit.lens.dng_skip_warp && !edit.lens.enabled);
+    click_switch();
+    crate::testing::settle(&app);
+    assert!(!app.get_lens_dng_skip_warp());
+}
+
+#[test]
+fn dw7_dng_skip_warp_control_follows_the_file_and_round_trips() {
+    let app = window(3);
+    let files = ["/nowhere/a.dng", "/nowhere/b.DNG", "/nowhere/c.CR3"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .collect();
+    let (state, _worker) = crate::testing::state_for(&app, files);
+    for (i, dng) in [(0, true), (1, true), (2, false)] {
+        app.invoke_select(i);
+        let mut edit = state.borrow().develop.edit.clone();
+        show_edit(&state.borrow(), &edit, &app, None);
+        assert_eq!(app.get_dng_open(), dng);
+        assert!(!app.get_lens_dng_skip_warp());
+        if dng {
+            app.set_lens_dng_skip_warp(true);
+            let on = read_edit(&app, &edit, None);
+            assert!(on.lens.dng_skip_warp);
+            show_edit(&state.borrow(), &on, &app, None);
+            assert!(app.get_lens_dng_skip_warp());
+            app.set_lens_dng_skip_warp(false);
+            edit = read_edit(&app, &on, None);
+            assert!(!edit.lens.dng_skip_warp);
+            show_edit(&state.borrow(), &edit, &app, None);
+        }
+    }
+}
+
 /// The profiled Strength slider runs over the edit crate's range,
 /// and a value at its new low end goes into the edit as it is.
 #[test]

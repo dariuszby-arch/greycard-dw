@@ -10079,3 +10079,11 @@ msgstr "Neutralny odczyt obrazów innych niż RAW"
 #: crates/greycard-slint/ui/panel/settings-sheet.slint
 msgid "New TIFF, JPEG XL, JPEG and PNG edits start without extra sharpening or lens corrections. The file's appearance, ICC profile, RAW development and saved edits are preserved. Applies to new edits; restart to apply it to images already opened."
 msgstr "Nowe edycje TIFF, JPEG XL, JPEG i PNG zaczynają się bez dodatkowego wyostrzania i korekcji obiektywu. Wygląd pliku, profil ICC, wywołanie RAW oraz zapisane edycje zostają zachowane. Opcja dotyczy nowych edycji; uruchom program ponownie, aby objęła obrazy już otwarte."
+
+#: crates/greycard-slint/ui/panel/lens.slint
+msgid "Skip embedded DNG geometry correction"
+msgstr "Pomiń wbudowaną korekcję geometrii DNG"
+
+#: crates/greycard-slint/ui/panel/lens.slint
+msgid "Skip the geometry correction stored in the DNG, even with Lens off. The lens profile remains controlled by Profile and Distortion. Leave unchecked for the usual correction."
+msgstr "Pomiń korekcję geometrii zapisaną w DNG, także przy wyłączonej sekcji Obiektyw. Profil obiektywu nadal zależy od opcji Profil i Dystorsja. Pozostaw odznaczone, aby zachować dotychczasowe działanie."
