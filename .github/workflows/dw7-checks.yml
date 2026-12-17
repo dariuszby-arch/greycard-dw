@@ -1,0 +1,45 @@
+name: DW7 validation
+'on':
+  push:
+    branches:
+    - feat/dw7-dng-geometry-switch
+    paths:
+    - '.github/workflows/dw7-checks.yml'
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  LCMS2_STATIC: '1'
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+    - name: Build dependencies
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      with:
+        toolchain: 1.98.0
+        components: rustfmt, clippy
+    - name: Formatting of changed Rust files
+      run: |
+        rustfmt --edition 2024 --check crates/greycard-edit/src/lens.rs crates/greycard-edit/src/sparse/census.rs crates/greycard-engine/src/stages.rs crates/greycard-ui/src/panel/edit.rs crates/greycard-ui/src/panel/edit/tests.rs
+    - name: Report workspace formatting
+      run: |
+        if cargo fmt --all -- --check > workspace-format.log 2>&1; then
+          echo "Workspace formatting is clean."
+        else
+          echo "::warning::The DW6 baseline has existing formatting differences; changed Rust files were checked separately."
+          cat workspace-format.log
+        fi
+    - name: Workspace tests
+      run: cargo test --locked --workspace -- --test-threads=1
+    - name: Clippy on all targets
+      if: always()
+      run: cargo clippy --locked --all-targets
