@@ -70,6 +70,10 @@ jobs:
         rm target/dw-runtime/large96.jxl
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
+    - name: Half-float TIFF including 96 Mpix
+      run: |
+        cargo test --locked --release -p greycard-core --lib picture::tests -- --nocapture
+        cargo test --locked --release -p greycard-core --lib half_float_tiff_opens_at_96_megapixels -- --ignored --nocapture
     - name: DW7 DNG geometry switch and saved edits
       run: |
         cargo test --locked --release -p greycard-edit --lib dw7_ -- --nocapture
@@ -163,6 +167,10 @@ jobs:
         rm target/dw-runtime/large96.jxl
     - name: JPEG XL editor and filmstrip regression
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
+    - name: Half-float TIFF including 96 Mpix
+      run: |
+        cargo test --locked --release -p greycard-core --lib picture::tests -- --nocapture
+        cargo test --locked --release -p greycard-core --lib half_float_tiff_opens_at_96_megapixels -- --ignored --nocapture
     - name: DW7 DNG geometry switch and saved edits
       run: |
         cargo test --locked --release -p greycard-edit --lib dw7_ -- --nocapture
@@ -221,6 +229,7 @@ jobs:
     - feat/dw5-jxl-windows-folder
     - feat/dw6-jxl-auto-refresh
     - feat/dw7-dng-geometry-switch
+    - fix/dw7-tiff-16f
     paths:
     - 'crates/**'
     - 'scripts/**'

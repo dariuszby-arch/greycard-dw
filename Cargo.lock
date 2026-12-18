@@ -2052,6 +2052,7 @@ name = "greycard-core"
 version = "0.14.1-dw7"
 dependencies = [
  "flate2",
+ "half",
  "image",
  "jxl-oxide",
  "libc",

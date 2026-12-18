@@ -43,6 +43,7 @@ use crate::error::{Error, Result};
 use crate::image::WorkingImage;
 use crate::raw::{Orientation, Shot};
 
+mod half_tiff;
 mod heif_colr;
 #[cfg(target_os = "macos")]
 mod imageio;
@@ -336,16 +337,14 @@ fn stance_of(bytes: &[u8]) -> Result<Stance> {
     if jxl::matches(bytes) {
         return Ok((Orientation::Normal, Some(jxl::dimensions(bytes)?)));
     }
-    use image::ImageDecoder;
     register_jxl();
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
+    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(|e| Error::Decode(e.to_string()))?;
     let format = reader.format();
     let is_tiff = format == Some(image::ImageFormat::Tiff);
     // Only the head is read, under the head's limits: no pixel is.
-    reader.limits(head_limits());
-    let mut decoder = reader.into_decoder().map_err(decode_error)?;
+    let mut decoder = head_decoder(reader, false)?;
     let size = decoder.dimensions();
     // A JPEG's or PNG's chunk is a bare TIFF structure; a TIFF's
     // directories are the file's own.
@@ -757,8 +756,8 @@ fn tiff_expansion(compression: u16) -> Option<u64> {
     }
 }
 
-/// Refused when the TIFF in `r` is too short a file for the frame its
-/// first directory (the one decoded) claims: its pixels' bytes, at the
+/// Read the TIFF's sample layout and, for pixel reads, refuse a file
+/// too short for the frame its first directory claims: its pixels' bytes, at the
 /// most its compression expands ([`tiff_expansion`]), are more than
 /// the whole file. The decoder sets aside the whole frame twice before
 /// it reads a strip, so a few hundred bytes of header claiming a large
@@ -767,16 +766,28 @@ fn tiff_expansion(compression: u16) -> Option<u64> {
 /// ignores them for an uncompressed or a Deflate strip, and old
 /// writers left them wrong in files that read. A directory this
 /// cannot read is left to the decoder to refuse.
-fn tiff_holds<R: std::io::Read + std::io::Seek>(r: &mut R) -> Result<()> {
+fn tiff_header<R: std::io::Read + std::io::Seek>(
+    r: &mut R,
+    check_storage: bool,
+) -> Result<Option<usize>> {
     use std::io::SeekFrom;
     use tiff::tags::Tag;
-    let len = r.seek(SeekFrom::End(0))?;
-    r.seek(SeekFrom::Start(0))?;
+    let len = if check_storage {
+        let len = r.seek(SeekFrom::End(0))?;
+        r.rewind()?;
+        Some(len)
+    } else {
+        None
+    };
     let Ok(mut d) = tiff::decoder::Decoder::new(&mut *r) else {
-        return Ok(());
+        return Ok(None);
+    };
+    let half_channels = half_tiff::channels(&mut d);
+    let Some(len) = len else {
+        return Ok(half_channels);
     };
     let Ok((w, h)) = d.dimensions() else {
-        return Ok(());
+        return Ok(half_channels);
     };
     within_cap(w, h)?;
     let samples = d
@@ -794,7 +805,7 @@ fn tiff_holds<R: std::io::Read + std::io::Seek>(r: &mut R) -> Result<()> {
         .flatten()
         .unwrap_or(1);
     let Some(expansion) = tiff_expansion(compression) else {
-        return Ok(());
+        return Ok(half_channels);
     };
     let need = (u128::from(w) * u128::from(h) * u128::from(bits) / 8) / u128::from(expansion);
     if need > u128::from(len) {
@@ -803,7 +814,7 @@ fn tiff_holds<R: std::io::Read + std::io::Seek>(r: &mut R) -> Result<()> {
              which need at least {need}"
         )));
     }
-    Ok(())
+    Ok(half_channels)
 }
 
 /// What a decoder may allocate while it reads a picture's head, before
@@ -833,31 +844,48 @@ fn decode_limits(total_bytes: u64) -> image::Limits {
 
 /// The decoder for a JPEG, PNG, or TIFF `reader`, its limits set for
 /// the picture it holds: a TIFF refused when the file cannot hold what
-/// its header claims ([`tiff_holds`]), then as [`sized_decoder`]. Every
+/// its header claims ([`tiff_header`]), then as [`sized_decoder`]. Every
 /// reader of a picture's pixels comes here, so a picture that opens in
 /// one place opens in all.
-pub fn picture_decoder<'a, R>(mut reader: image::ImageReader<R>) -> Result<impl ImageDecoder + 'a>
+pub fn picture_decoder<'a, R>(reader: image::ImageReader<R>) -> Result<impl ImageDecoder + 'a>
+where
+    R: std::io::BufRead + std::io::Seek + 'a,
+{
+    sized_decoder(reader, true)
+}
+
+fn head_decoder<'a, R>(
+    mut reader: image::ImageReader<R>,
+    check_tiff_storage: bool,
+) -> Result<Box<dyn ImageDecoder + 'a>>
 where
     R: std::io::BufRead + std::io::Seek + 'a,
 {
     if reader.format() == Some(image::ImageFormat::Tiff) {
         let mut inner = reader.into_inner();
-        tiff_holds(&mut inner)?;
-        inner.seek(std::io::SeekFrom::Start(0))?;
+        let half_channels = tiff_header(&mut inner, check_tiff_storage)?;
+        inner.rewind()?;
+        if let Some(channels) = half_channels {
+            let decoder = half_tiff::Decoder::new(inner, channels).map_err(decode_error)?;
+            return Ok(Box::new(decoder));
+        }
         reader = image::ImageReader::with_format(inner, image::ImageFormat::Tiff);
     }
-    sized_decoder(reader)
+    reader.limits(head_limits());
+    Ok(Box::new(reader.into_decoder().map_err(decode_error)?))
 }
 
 /// The decoder for `reader`, its head read under [`HEAD_ALLOC`],
 /// refused past [`MAX_PICTURE_PIXELS`], and its pixels read under
 /// [`decode_limits`].
-fn sized_decoder<'a, R>(mut reader: image::ImageReader<R>) -> Result<impl ImageDecoder + 'a>
+fn sized_decoder<'a, R>(
+    reader: image::ImageReader<R>,
+    check_tiff_storage: bool,
+) -> Result<Box<dyn ImageDecoder + 'a>>
 where
     R: std::io::BufRead + std::io::Seek + 'a,
 {
-    reader.limits(head_limits());
-    let mut decoder = reader.into_decoder().map_err(decode_error)?;
+    let mut decoder = head_decoder(reader, check_tiff_storage)?;
     let (w, h) = decoder.dimensions();
     within_cap(w, h)?;
     decoder
@@ -955,12 +983,16 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture> {
     };
     // The EXIF: a JPEG's or PNG's chunk is a bare TIFF structure; a
     // TIFF's directories are the file's own.
-    let exif_bytes = match format {
-        Some(image::ImageFormat::Tiff) => Some(bytes.to_vec()),
-        _ => decoder.exif_metadata().ok().flatten(),
+    let tags = match format {
+        Some(image::ImageFormat::Tiff) => read_tags(bytes),
+        _ => decoder
+            .exif_metadata()
+            .ok()
+            .flatten()
+            .as_deref()
+            .and_then(read_tags),
     };
     let decoded = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
-    let tags = exif_bytes.as_deref().and_then(read_tags);
     picture_of(decoded, icc.as_deref(), tags)
 }
 
@@ -1185,7 +1217,13 @@ impl ToSrgb {
         };
         let mut rgb = vec![0u8; w as usize * h as usize * 3];
         if float {
-            let px = decoded.to_rgb32f();
+            let converted;
+            let px = if let Some(px) = decoded.as_rgb32f() {
+                px
+            } else {
+                converted = decoded.to_rgb32f();
+                &converted
+            };
             rgb.par_chunks_mut(3)
                 .zip(px.as_raw().par_chunks(3))
                 .for_each(|(o, p)| o.copy_from_slice(&out([p[0], p[1], p[2]])));
@@ -2349,7 +2387,7 @@ mod tests {
     /// A 16-bit TIFF of 134 MP, 806 MB decoded, is past the image
     /// crate's default 512 MiB and was refused for it. The limits are
     /// what is tested, so the decoder is had past the check of the file
-    /// against its header ([`tiff_holds`], which refuses this cut one):
+    /// against its header ([`tiff_header`], which refuses this cut one):
     /// the read goes as far as the data and fails there, short of the
     /// memory. The buffers it reserves on the way are zeroed
     /// allocations no page of which is touched.
@@ -2358,7 +2396,7 @@ mod tests {
         let head = tiff_head(12735, 10552, 3, 16);
         let reader =
             image::ImageReader::with_format(Cursor::new(&head[..]), image::ImageFormat::Tiff);
-        let err = match DynamicImage::from_decoder(sized_decoder(reader).unwrap()) {
+        let err = match DynamicImage::from_decoder(sized_decoder(reader, false).unwrap()) {
             Ok(_) => panic!("a TIFF with no pixel data decoded"),
             Err(e) => e.to_string(),
         };
@@ -2469,15 +2507,18 @@ mod tests {
             let need = frame / expansion;
             let mut file = tiff_head_with(1000, 1000, 3, 16, compression, 0);
             file.resize(need, 0);
-            assert!(tiff_holds(&mut Cursor::new(&file)).is_ok(), "{compression}");
+            assert!(
+                tiff_header(&mut Cursor::new(&file), true).is_ok(),
+                "{compression}"
+            );
             file.pop();
             assert!(
-                tiff_holds(&mut Cursor::new(&file)).is_err(),
+                tiff_header(&mut Cursor::new(&file), true).is_err(),
                 "{compression}"
             );
         }
         let jpeg = tiff_head_with(1000, 1000, 3, 16, 7, 0);
-        assert!(tiff_holds(&mut Cursor::new(&jpeg)).is_ok());
+        assert!(tiff_header(&mut Cursor::new(&jpeg), true).is_ok());
     }
 
     /// The decoder reads an uncompressed strip without its byte count,
@@ -2507,6 +2548,123 @@ mod tests {
         assert!(file.len() * 1000 < frame, "{} bytes", file.len());
         let pic = decode_picture(&file).unwrap();
         assert_eq!((pic.image.width, pic.image.height), (1000, 1000));
+    }
+
+    fn write_sample_tiff(width: u32, height: u32, sample_format: u16) -> Vec<u8> {
+        use flate2::{Compression, write::ZlibEncoder};
+        use std::io::Write;
+        use tiff::encoder::TiffEncoder;
+        use tiff::tags::Tag;
+
+        // As binary16 these bit patterns are exactly 0.25, 0.5 and 1.5.
+        let pixel = bytemuck_bytes(&[0x3400, 0x3800, 0x3e00]);
+        let rows = if height.is_multiple_of(8) { 8 } else { 1 };
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::default());
+        zlib.write_all(&pixel.repeat((width * rows) as usize))
+            .unwrap();
+        let strip = zlib.finish().unwrap();
+
+        let mut bytes = Vec::new();
+        let mut encoder = TiffEncoder::new(Cursor::new(&mut bytes)).unwrap();
+        let mut frame = encoder.image_directory().unwrap();
+        let offsets: Vec<u32> = (0..height / rows)
+            .map(|_| frame.write_data(strip.as_slice()).unwrap() as u32)
+            .collect();
+        let counts = vec![strip.len() as u32; offsets.len()];
+        frame.write_tag(Tag::ImageWidth, width).unwrap();
+        frame.write_tag(Tag::ImageLength, height).unwrap();
+        frame
+            .write_tag(Tag::BitsPerSample, &[16u16; 3][..])
+            .unwrap();
+        frame.write_tag(Tag::Compression, 8u16).unwrap();
+        frame
+            .write_tag(Tag::PhotometricInterpretation, 2u16)
+            .unwrap();
+        frame.write_tag(Tag::Orientation, 6u16).unwrap();
+        frame.write_tag(Tag::SamplesPerPixel, 3u16).unwrap();
+        frame
+            .write_tag(Tag::SampleFormat, &[sample_format; 3][..])
+            .unwrap();
+        frame.write_tag(Tag::RowsPerStrip, rows).unwrap();
+        frame
+            .write_tag(Tag::StripOffsets, offsets.as_slice())
+            .unwrap();
+        frame
+            .write_tag(Tag::StripByteCounts, counts.as_slice())
+            .unwrap();
+        let icc = profile(SRGB_RED, SRGB_GREEN, SRGB_BLUE, "Test sRGB");
+        frame.write_tag(Tag::IccProfile, icc.as_slice()).unwrap();
+        frame.finish().unwrap();
+        bytes
+    }
+
+    #[test]
+    fn half_float_tiff_opens_with_its_profile_and_orientation() {
+        let bytes = write_sample_tiff(9, 5, 3);
+        assert_eq!(
+            stance_of(&bytes).unwrap(),
+            (Orientation::Rotate90, Some((9, 5)))
+        );
+        let reader = image::ImageReader::with_format(Cursor::new(&bytes), image::ImageFormat::Tiff);
+        let mut decoder = picture_decoder(reader).unwrap();
+        let icc = profile(SRGB_RED, SRGB_GREEN, SRGB_BLUE, "Test sRGB");
+        assert_eq!(
+            decoder.icc_profile().unwrap().as_deref(),
+            Some(icc.as_slice())
+        );
+        let samples = DynamicImage::from_decoder(decoder).unwrap().into_rgb32f();
+        assert_eq!(samples.get_pixel(8, 4).0, [0.25, 0.5, 1.5]);
+
+        let picture = decode_picture(&bytes).unwrap();
+        assert_eq!((picture.image.width, picture.image.height), (5, 9));
+        assert_eq!(picture.bits, 32);
+        assert_eq!(picture.space, "Test sRGB");
+        let integer = decode_picture(&write_sample_tiff(9, 5, 1)).unwrap();
+        assert_eq!(integer.bits, 16);
+    }
+
+    #[test]
+    fn a_planar_half_float_tiff_interleaves_its_channels() {
+        use tiff::encoder::TiffEncoder;
+        use tiff::tags::Tag;
+
+        let mut bytes = Vec::new();
+        let mut encoder = TiffEncoder::new(Cursor::new(&mut bytes)).unwrap();
+        let mut frame = encoder.image_directory().unwrap();
+        let strips = [[0x3400u16, 0x3800], [0x3800, 0x3c00], [0x3e00, 0x3400]]
+            .map(|plane| frame.write_data(&plane[..]).unwrap() as u32);
+        frame.write_tag(Tag::ImageWidth, 2u32).unwrap();
+        frame.write_tag(Tag::ImageLength, 1u32).unwrap();
+        frame
+            .write_tag(Tag::PhotometricInterpretation, 2u16)
+            .unwrap();
+        frame
+            .write_tag(Tag::BitsPerSample, &[16u16; 3][..])
+            .unwrap();
+        frame.write_tag(Tag::SampleFormat, &[3u16; 3][..]).unwrap();
+        frame.write_tag(Tag::SamplesPerPixel, 3u16).unwrap();
+        frame.write_tag(Tag::PlanarConfiguration, 2u16).unwrap();
+        frame.write_tag(Tag::RowsPerStrip, 1u32).unwrap();
+        frame.write_tag(Tag::StripOffsets, &strips[..]).unwrap();
+        frame
+            .write_tag(Tag::StripByteCounts, &[4u32; 3][..])
+            .unwrap();
+        frame.finish().unwrap();
+
+        let reader = image::ImageReader::with_format(Cursor::new(&bytes), image::ImageFormat::Tiff);
+        let decoded = DynamicImage::from_decoder(picture_decoder(reader).unwrap())
+            .unwrap()
+            .into_rgb32f();
+        assert_eq!(decoded.as_raw(), &[0.25, 0.5, 1.5, 0.5, 1.0, 0.25]);
+    }
+
+    #[test]
+    #[ignore = "decodes and develops a 96-megapixel image"]
+    fn half_float_tiff_opens_at_96_megapixels() {
+        for sample_format in [3, 1] {
+            let picture = decode_picture(&write_sample_tiff(12_000, 8_000, sample_format)).unwrap();
+            assert_eq!((picture.image.width, picture.image.height), (8_000, 12_000));
+        }
     }
 
     /// Issue 320's size, 806 MB decoded, in a Deflate TIFF of zeros

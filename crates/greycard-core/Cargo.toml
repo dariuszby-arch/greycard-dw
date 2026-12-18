@@ -25,9 +25,9 @@ libm.workspace = true
 toml.workspace = true
 # LZW for the 8-bit TIFF's strips, as rawler compresses the 16-bit one's.
 weezl.workspace = true
-# A TIFF's directory read before its decode, to refuse a header whose
-# file cannot hold the frame it claims.
+# Read a TIFF's directory before decoding and its binary16 samples directly.
 tiff.workspace = true
+half.workspace = true
 
 # A HEIF read by the Mac's own decoder, ImageIO (`picture/imageio.rs`),
 # so nothing of ours carries an HEVC decoder: Core Foundation's types,

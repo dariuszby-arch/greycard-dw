@@ -281,7 +281,7 @@ pub fn thumbnail(path: &std::path::Path, size: u32) -> anyhow::Result<(u32, u32,
         };
         let to_srgb = greycard_core::picture::ToSrgb::of_profile(Some(&icc))?;
         return Ok(picture_thumbnail(
-            &decoded,
+            decoded,
             &to_srgb,
             greycard_core::raw::Orientation::Normal,
             size,
@@ -301,7 +301,7 @@ pub fn thumbnail(path: &std::path::Path, size: u32) -> anyhow::Result<(u32, u32,
             let (decoded, icc, orientation) =
                 greycard_core::picture::heif_samples_path(path, Some(edge))?;
             let to_srgb = greycard_core::picture::ToSrgb::of_profile(icc.as_deref())?;
-            return Ok(picture_thumbnail(&decoded, &to_srgb, orientation, size));
+            return Ok(picture_thumbnail(decoded, &to_srgb, orientation, size));
         }
         let orientation = greycard_core::picture::orientation_path(path)?;
         let mut decoder = greycard_core::picture::picture_decoder(
@@ -312,7 +312,7 @@ pub fn thumbnail(path: &std::path::Path, size: u32) -> anyhow::Result<(u32, u32,
             .flatten();
         let to_srgb = greycard_core::picture::ToSrgb::of_profile(icc.as_deref())?;
         let decoded = image::DynamicImage::from_decoder(decoder)?;
-        return Ok(picture_thumbnail(&decoded, &to_srgb, orientation, size));
+        return Ok(picture_thumbnail(decoded, &to_srgb, orientation, size));
     }
     // Neither read maps the file: the pool walks every frame of a
     // folder, a share's among them, and a mapped file whose volume
@@ -417,23 +417,23 @@ fn thumbnail_of_preview(
 /// a float file's samples are linear, as the develop takes them, and
 /// are averaged so.
 fn picture_thumbnail(
-    decoded: &image::DynamicImage,
+    decoded: image::DynamicImage,
     to_srgb: &greycard_core::picture::ToSrgb,
     orientation: greycard_core::raw::Orientation,
     size: usize,
 ) -> (u32, u32, Vec<u8>) {
     use greycard_core::picture::{is_float, is_sixteen};
-    let float = is_float(decoded);
+    let float = is_float(&decoded);
     if to_srgb.is_srgb() && !float {
-        return thumbnail_of_preview(&decoded.to_rgb8(), orientation, size);
+        return thumbnail_of_preview(&decoded.into_rgb8(), orientation, size);
     }
     let (w, h) = (decoded.width() as usize, decoded.height() as usize);
     let mut small = if float {
-        box_down(decoded.to_rgb32f().as_raw(), w, h, size, 1.0)
-    } else if is_sixteen(decoded) {
-        box_down(decoded.to_rgb16().as_raw(), w, h, size, 65535.0)
+        box_down(decoded.into_rgb32f().as_raw(), w, h, size, 1.0)
+    } else if is_sixteen(&decoded) {
+        box_down(decoded.into_rgb16().as_raw(), w, h, size, 65535.0)
     } else {
-        box_down(decoded.to_rgb8().as_raw(), w, h, size, 255.0)
+        box_down(decoded.into_rgb8().as_raw(), w, h, size, 255.0)
     };
     for p in small.data.as_chunks_mut::<3>().0 {
         *p = if float {
