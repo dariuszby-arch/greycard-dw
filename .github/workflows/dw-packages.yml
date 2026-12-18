@@ -100,6 +100,7 @@ jobs:
         cargo install cargo-about --locked --version 0.9.3 --features cli
         scripts/notices.sh
     - name: Portable package and startup check
+      id: package
       run: |
         set -euo pipefail
         mkdir -p target/dw-runtime
@@ -112,12 +113,13 @@ jobs:
         assert hashlib.sha256((p/'windows.zip').read_bytes()).hexdigest()==want['greycard-0.14.1-x86_64-windows.zip']
         zipfile.ZipFile(p/'windows.zip').extractall(p/'windows')
         PY
+        version=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])' | tr -d '\r')
         python scripts/package-dw.py --platform windows --binaries target/release --runtime target/dw-runtime/windows/bin --ffmpeg-runtime target/dw-runtime/ffmpeg
-        target/release/greycard.exe --version
-        target/release/greycard-ui.exe --version
+        stage="dist-dw/Greycard_DW_${version}_Windows_x64"
+        "$stage/greycard.exe" --version | tr -d '\r' | grep -Fx "greycard $version"
+        "$stage/Greycard_DW.exe" --version | tr -d '\r' | grep -Fx "greycard-ui $version"
         # Verify the actual staged application resolves its own bundled
         # encoder, not a system tool, and writes RGB16/XYB.
-        stage=dist-dw/Greycard_DW_0.14.1-dw7_Windows_x64
         test -f "$stage/dw-ffmpeg/ffmpeg.exe"
         test -f "$stage/dw-ffmpeg/ffprobe.exe"
         "$stage/dw-ffmpeg/ffmpeg.exe" -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=320x200:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v tiff -update 1 -y target/dw-runtime/fast-smoke.tif
@@ -125,10 +127,13 @@ jobs:
         cat target/dw-runtime/fast-smoke.log
         grep -q 'JPEG XL backend: bundled FFmpeg' target/dw-runtime/fast-smoke.log
         "$stage/dw-ffmpeg/ffprobe.exe" -v error -show_entries stream=width,height,pix_fmt,bits_per_raw_sample -of default=nw=1 target/dw-runtime/fast-smoke.jxl
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "path=$stage.zip" >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: Greycard-DW-Windows
-        path: dist-dw/*.zip
+        name: Greycard-DW-Windows-${{ steps.package.outputs.version }}
+        path: ${{ steps.package.outputs.path }}
+        if-no-files-found: error
         retention-days: 90
   mx:
     runs-on: ubuntu-24.04
@@ -197,6 +202,7 @@ jobs:
         cargo install cargo-about --locked --version 0.9.3 --features cli
         scripts/notices.sh
     - name: MX AppImage
+      id: package
       shell: bash
       run: |
         set -euo pipefail
@@ -211,13 +217,19 @@ jobs:
         echo '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime' | sha256sum -c -
         chmod +x appimagetool runtime
         cd ../..
+        version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
         python3 scripts/package-dw.py --platform mx --binaries target/release --runtime target/dw-runtime/onnxruntime-linux-x64-1.28.0/lib
-        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime dist-dw/*.AppDir dist-dw/Greycard_DW_0.14.1-dw7_MX_Linux_x86_64.AppImage
-        dist-dw/Greycard_DW_0.14.1-dw7_MX_Linux_x86_64.AppImage --appimage-extract-and-run --cli --version
+        stage="dist-dw/Greycard_DW_${version}_MX_Linux_x86_64"
+        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime "$stage.AppDir" "$stage.AppImage"
+        "$stage.AppImage" --appimage-extract-and-run --cli --version | grep -Fx "greycard $version"
+        "$stage.AppImage" --appimage-extract-and-run --version | grep -Fx "greycard-ui $version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "path=$stage.AppImage" >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: Greycard-DW-MX
-        path: dist-dw/*.AppImage
+        name: Greycard-DW-MX-${{ steps.package.outputs.version }}
+        path: ${{ steps.package.outputs.path }}
+        if-no-files-found: error
         retention-days: 90
 'on':
   push:

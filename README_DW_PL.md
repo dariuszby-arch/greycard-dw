@@ -1,6 +1,12 @@
-# Greycard DW 0.14.1-dw7 — wersja testowa
+# Greycard DW 0.14.1-dw7-fix1
 
-## DW7 (17.12.2026) — opcjonalna korekcja geometrii DNG
+## DW7 FIX1 — odczyt TIFF 16-bit float
+
+Wersja **0.14.1-dw7-fix1** zawiera poprawkę otwierania plików TIFF 16-bit float oraz generowania ich miniatur i podglądu w Selekcji. Wersję z tą poprawką potwierdzono ręcznie na Windowsie. W GitHub Actions zaliczono test odczytu TIFF-a 12 000 × 8 000 na Windowsie i MX Linuxie. [Wyniki testów poprawki](https://github.com/dariuszby-arch/greycard-dw/actions/runs/50371367322)
+
+Numer **0.14.1-dw7-fix1** znajdziesz na pasku tytułu, w oknie „O programie” i w nazwach paczek. Przed włączeniem nowej wersji zamknij poprzednie okno Greycard DW. [Kompilacje DW7 FIX1](https://github.com/dariuszby-arch/greycard-dw/actions/workflows/dw-packages.yml?query=branch%3Afix%2Fdw7-tiff-16f)
+
+## DW7 (17.12.2026) — wcześniejsza wersja testowa z korekcją geometrii DNG
 
 Rozszerzona instrukcja DW7 w języku polskim i angielskim jest dostępna w formacie DOCX. [Greycard_main_changes.zip](docs/Greycard_main_changes.zip)
 
