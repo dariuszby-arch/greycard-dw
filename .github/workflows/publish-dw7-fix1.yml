@@ -1,0 +1,103 @@
+name: Publish Greycard DW7 FIX1
+on:
+  push:
+    branches: [release/dw7-fix1]
+    paths: [.github/workflows/publish-dw7-fix1.yml]
+concurrency: greycard-dw7-fix1-release
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'dariuszby-arch/greycard-dw'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v0.14.1-dw7-fix1
+      SOURCE_SHA: cdb3c330342caa40414ab9dd5302b82446f556e1
+      WINDOWS_ARTIFACT: '17281967176'
+      WINDOWS_SHA: 53ddd8d32dc9f1f9528dc8fa601e2debcd8a65d709b448c250e802d5801343d4
+      WINDOWS_PACKAGE: Greycard_DW_0.14.1-dw7-fix1_Windows_x64.zip
+      MX_ARTIFACT: '17281850052'
+      MX_SHA: 06687ddbe894c56a763ec88221997342ff1ef2ef4f03bf52d1bb15b99be82e4f
+      MX_PACKAGE: Greycard_DW_0.14.1-dw7-fix1_MX_Linux_x86_64.AppImage
+    steps:
+      - name: Verify the tested packages and publish the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cd "$work"
+
+          fetch_package() {
+            local artifact_id="$1" archive_digest="$2" package="$3"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > artifact.zip
+            printf '%s  artifact.zip\n' "$archive_digest" | sha256sum --check
+            unzip -p artifact.zip "$package" > "$package"
+            test -s "$package"
+          }
+          fetch_package "$WINDOWS_ARTIFACT" "$WINDOWS_SHA" "$WINDOWS_PACKAGE"
+          fetch_package "$MX_ARTIFACT" "$MX_SHA" "$MX_PACKAGE"
+
+          python3 - "$WINDOWS_PACKAGE" "$MX_PACKAGE" <<'PY'
+          from pathlib import Path
+          from sys import argv
+          from zipfile import ZipFile
+
+          windows, mx = map(Path, argv[1:])
+          with ZipFile(windows) as archive:
+              for entry in ('Greycard_DW.exe', 'greycard.exe', 'dw-ffmpeg/ffmpeg.exe', 'dw-ffmpeg/ffprobe.exe'):
+                  with archive.open(f'{windows.stem}/{entry}') as binary:
+                      assert binary.read(2) == b'MZ', entry
+              bad = archive.testzip()
+              assert bad is None, bad
+          with mx.open('rb') as binary:
+              header = binary.read(11)
+              assert header[:6] == b'\x7fELF\x02\x01' and header[8:11] == b'AI\x02', mx
+          PY
+          sha256sum "$WINDOWS_PACKAGE" "$MX_PACKAGE" > SHA256SUMS.txt
+
+          cat > notes.md <<'NOTES'
+          Greycard DW7 FIX1 (`0.14.1-dw7-fix1`) dla Windows x64 i MX Linux 23 x64.
+
+          - Obsługa TIFF 16-bit float w edytorze, miniaturach i podglądzie Selekcji.
+          - W kompilacjach obu platform przeszedł test odczytu TIFF-a 12 000 × 8 000 (96 Mpix).
+          - Numer `0.14.1-dw7-fix1` jest widoczny na pasku tytułu, w oknie „O programie” i w nazwach paczek.
+
+          Na Windowsie rozpakuj cały ZIP i uruchom `Greycard_DW.exe`. Na MX Linuxie plik `.AppImage` można uruchomić po nadaniu prawa wykonywania.
+
+          [Kompilacja i testy obu paczek](https://github.com/dariuszby-arch/greycard-dw/actions/runs/50412247295)
+          NOTES
+
+          find_release() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              | jq -s --arg tag "$TAG" 'add | map(select(.tag_name == $tag)) | first // empty'
+          }
+          release=$(find_release)
+          if [[ -z "$release" ]]; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+              --title 'Greycard DW7 FIX1 — Windows x64 i MX Linux' --notes-file notes.md --draft
+            release=$(find_release)
+          fi
+          jq -e --arg sha "$SOURCE_SHA" '.target_commitish == $sha' <<< "$release" > /dev/null
+          release_id=$(jq -er '.id' <<< "$release")
+          draft=$(jq -r '.draft' <<< "$release")
+
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets")
+          for file in "$WINDOWS_PACKAGE" "$MX_PACKAGE" SHA256SUMS.txt; do
+            digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+            if ! jq -e --arg name "$file" 'any(.[]; .name == $name)' <<< "$assets" > /dev/null; then
+              test "$draft" = true
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
+              assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets")
+            fi
+            jq -e --arg name "$file" --arg sum "sha256:$digest" \
+              'any(.[]; .name == $name and .state == "uploaded" and .digest == $sum)' \
+              <<< "$assets" > /dev/null
+          done
+          jq -e 'length == 3' <<< "$assets" > /dev/null
+          if [[ "$draft" == true ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft
