@@ -1,4 +1,11 @@
-# Greycard DW 0.14.1-dw7-fix1
+# Greycard DW8 (0.14.1-dw8)
+
+Greycard DW8 ma wspólny numer wersji dla obu platform. [Najnowsze wydanie na GitHubie](https://github.com/dariuszby-arch/greycard-dw/releases/tag/v0.14.1-dw8)
+
+- **MX Linux x86_64** — AppImage oparty na sprawdzonej wersji DW7 FIX1.
+- **Windows x64** — wersja przenośna oparta na DW7 FIX2 z szybszym bezstratnym zapisem JPEG XL.
+
+Numer `0.14.1-dw8` znajdziesz na pasku tytułu, w oknie „O programie” i w nazwie paczki.
 
 ## DW7 FIX1 — odczyt TIFF 16-bit float
 
