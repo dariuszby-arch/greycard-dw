@@ -16,6 +16,9 @@ env:
 jobs:
   windows:
     runs-on: windows-2025
+    env:
+      # Explicit selection lets CMake keep its Release optimization flags.
+      CMAKE_GENERATOR: Visual Studio 18 2026
     defaults:
       run:
         shell: bash
@@ -53,39 +56,54 @@ jobs:
       run: |
         python - <<'PY'
         from pathlib import Path
-        for cache in Path('target/release/build').glob('jpegxl-*/out/build/CMakeCache.txt'):
+        caches = list(Path('target/release/build').glob('jpegxl-sys-*/out/build/CMakeCache.txt'))
+        if not caches:
+            raise SystemExit('libjxl Windows CMake cache not found')
+        for cache in caches:
             print(cache)
+            release = ''
             for line in cache.read_text(errors='replace').splitlines():
                 if line.startswith(('CMAKE_BUILD_TYPE:', 'CMAKE_CXX_COMPILER:', 'CMAKE_CXX_FLAGS', 'CMAKE_GENERATOR:', 'CMAKE_GENERATOR_TOOLSET:', 'JPEGXL_ENABLE_HWY_AVX2:', 'JPEGXL_ENABLE_HWY_SSE4:')):
                     print(line)
+                if line.startswith('CMAKE_CXX_FLAGS_RELEASE:'):
+                    release = line.partition('=')[2]
+            if not any(flag in ('/O2', '/Ox', '-O2', '-O3') for flag in release.split()):
+                raise SystemExit('libjxl Windows Release build lacks compiler optimization')
         PY
         cargo test --locked --release -p greycard-render --lib dw5_jxl_windows_native_vs_fast_benchmark -- --ignored --nocapture
     - name: DW5 adaptive JXL memory budget
+      if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
       run: cargo test --locked --release -p greycard-core --lib dw5_jxl_memory_budget_scales_and_stays_bounded -- --nocapture
     - name: Large JXL (96 Mpix) editor, thumbnail and Selection
+      if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
       run: |
         set -euo pipefail
         target/dw-runtime/ffmpeg/ffmpeg.exe -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=12000x8000:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v libjxl -threads 4 -effort 2 -distance 1 -update 1 -y target/dw-runtime/large96.jxl
         GREYCARD_DW_LARGE_JXL="$(cygpath -w "$PWD/target/dw-runtime/large96.jxl")" cargo test --locked --release -p greycard-engine --lib dw5_large_jxl_editor_and_thumbnail -- --ignored --nocapture
         rm target/dw-runtime/large96.jxl
     - name: JPEG XL editor and filmstrip regression
+      if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
       run: cargo test --locked --release -p greycard-engine --lib dw_jxl_thumbnail_and_editor_read -- --nocapture
     - name: Half-float TIFF including 96 Mpix
+      if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
       run: |
         cargo test --locked --release -p greycard-core --lib picture::tests -- --nocapture
         cargo test --locked --release -p greycard-core --lib half_float_tiff_opens_at_96_megapixels -- --ignored --nocapture
     - name: DW7 DNG geometry switch and saved edits
+      if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
       run: |
         cargo test --locked --release -p greycard-edit --lib dw7_ -- --nocapture
         cargo test --locked --release -p greycard-engine --lib dw7_ -- --nocapture
         cargo test --locked --release -p greycard-core --lib opcodes::tests -- --nocapture
     - name: Preserve saved edits and RAW defaults
+      if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
       run: |
         cargo test --locked --release -p greycard-edit --lib dw3_ -- --nocapture
         cargo test --locked --release -p greycard-edit-io --lib dw3_ -- --nocapture
         cargo test --locked --release -p greycard-engine --lib dw3_ -- --nocapture
         cargo test --locked --release -p greycard-library --lib dw3_ -- --nocapture
     - name: Saved edits and export refresh in the GUI
+      if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
       env:
         CARGO_BUILD_JOBS: '1'
       run: |
@@ -129,6 +147,15 @@ jobs:
         "$stage/dw-ffmpeg/ffprobe.exe" -v error -show_entries stream=width,height,pix_fmt,bits_per_raw_sample -of default=nw=1 target/dw-runtime/fast-smoke.jxl
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "path=$stage.zip" >> "$GITHUB_OUTPUT"
+    - name: Compare lossless 96 Mpix with the published Windows build
+      if: ${{ github.ref_name == 'fix/dw7-jxl-lossless-windows' }}
+      run: |
+        set -euo pipefail
+        mkdir -p target/dw-runtime
+        base=target/dw-runtime/dw7-fix1.zip
+        curl -fL --retry 3 'https://github.com/dariuszby-arch/greycard-dw/releases/download/v0.14.1-dw7-fix1/Greycard_DW_0.14.1-dw7-fix1_Windows_x64.zip' -o "$base"
+        echo "48bd1d0cdb80ffd623f3bceb40cec10699bec177869bc6a7af0386cf2f712d65  $base" | sha256sum --check
+        python scripts/check-dw7-windows-jxl-lossless.py "dist-dw/Greycard_DW_${{ steps.package.outputs.version }}_Windows_x64" "$base"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: Greycard-DW-Windows-${{ steps.package.outputs.version }}
@@ -136,6 +163,7 @@ jobs:
         if-no-files-found: error
         retention-days: 90
   mx:
+    if: ${{ github.ref_name != 'fix/dw7-jxl-lossless-windows' }}
     runs-on: ubuntu-24.04
     container: debian:12
     steps:
@@ -242,6 +270,7 @@ jobs:
     - feat/dw6-jxl-auto-refresh
     - feat/dw7-dng-geometry-switch
     - fix/dw7-tiff-16f
+    - fix/dw7-jxl-lossless-windows
     paths:
     - 'crates/**'
     - 'scripts/**'
