@@ -1,0 +1,36 @@
+name: Greycard DW7 FIX1 Windows 96 Mpix format check
+
+on:
+  push:
+    branches:
+      - test/dw7-fix1-96mp-formats
+    paths:
+      - .github/workflows/test-dw7-fix1-96mp-formats.yml
+      - scripts/test-dw7-fix1-96mp-formats.py
+
+permissions:
+  contents: read
+
+jobs:
+  portable-windows-format-roundtrip:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+    env:
+      GREYCARD_MODELS_CPU: '1'
+      RAYON_NUM_THREADS: '4'
+      RUST_LOG: info
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the published portable package
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 'https://github.com/dariuszby-arch/greycard-dw/releases/download/v0.14.1-dw7-fix1/Greycard_DW_0.14.1-dw7-fix1_Windows_x64.zip' -o windows.zip
+          echo '48bd1d0cdb80ffd623f3bceb40cec10699bec177869bc6a7af0386cf2f712d65  windows.zip' | sha256sum --check
+          python -m zipfile -e windows.zip package
+      - name: Export, independently decode and reopen 96 Mpix
+        run: python scripts/test-dw7-fix1-96mp-formats.py
