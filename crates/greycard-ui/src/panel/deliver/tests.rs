@@ -5358,6 +5358,7 @@ fn jxl_sheet_keeps_quality_when_lossless_is_toggled_and_roundtrips() {
         format: "JPEG XL".into(),
         jxl: export::JxlSettings {
             quality: 87,
+            max_bytes: None,
             effort: 5,
             bits: 8,
             lossless: false,
@@ -5375,4 +5376,19 @@ fn jxl_sheet_keeps_quality_when_lossless_is_toggled_and_roundtrips() {
     show_sheet(&app, &lossless);
     app.set_export_jxl_lossless(false);
     assert_eq!(read_sheet(&app), sheet);
+}
+
+
+#[test]
+fn dw9_jxl_maximum_file_size_panel_roundtrip() {
+    let app = crate::testing::window(1);
+    let mut sheet = Sheet { format: "JPEG XL".into(), ..Default::default() };
+    sheet.jxl.max_bytes = Some(10_500_000);
+    show_sheet(&app, &sheet);
+    assert!(app.get_export_jxl_max_size());
+    assert_eq!(app.get_export_jxl_max_mb(), 10.5);
+    assert_eq!(read_sheet(&app), sheet);
+    app.set_export_jxl_lossless(true);
+    assert!(read_sheet(&app).jxl.lossless);
+    assert_eq!(read_sheet(&app).jxl.max_bytes, None);
 }

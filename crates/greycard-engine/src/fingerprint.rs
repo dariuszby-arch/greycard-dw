@@ -111,11 +111,14 @@ fn of_set(settings: &Settings, build: &str) -> String {
     if *format == greycard_render::export::Format::Jxl {
         h.num(
             "jxl quality",
-            u64::from(if jxl.lossless { 100 } else { jxl.quality }),
+            u64::from(if jxl.lossless { 100 } else if jxl.max_bytes.is_some() { 0 } else { jxl.quality }),
         );
         h.num("jxl effort", u64::from(jxl.effort));
         h.num("jxl bits", u64::from(jxl.bits));
         h.flag("jxl lossless", jxl.lossless);
+        if !jxl.lossless && let Some(limit) = jxl.max_bytes {
+            h.num("jxl maximum file bytes", limit);
+        }
         h.flag("jxl exif", jxl.exif);
         h.flag("jxl xmp", jxl.xmp);
     }

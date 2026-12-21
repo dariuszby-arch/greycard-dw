@@ -10087,3 +10087,12 @@ msgstr "Pomiń wbudowaną korekcję geometrii DNG"
 #: crates/greycard-slint/ui/panel/lens.slint
 msgid "Skip the geometry correction stored in the DNG, even with Lens off. The lens profile remains controlled by Profile and Distortion. Leave unchecked for the usual correction."
 msgstr "Pomiń korekcję geometrii zapisaną w DNG, także przy wyłączonej sekcji Obiektyw. Profil obiektywu nadal zależy od opcji Profil i Dystorsja. Pozostaw odznaczone, aby zachować dotychczasowe działanie."
+
+
+#: crates/greycard-slint/ui/panel/deliver.slint
+msgid "Maximum file size"
+msgstr "Maksymalna wielkość pliku"
+
+#: crates/greycard-slint/ui/panel/deliver.slint
+msgid "File limit (MB)"
+msgstr "Limit pliku (MB)"

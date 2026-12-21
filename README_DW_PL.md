@@ -1,4 +1,38 @@
-# Greycard DW8 (0.14.1-dw8)
+# Greycard DW9 (0.14.1-dw9) — wersja testowa
+
+## DW9 — maksymalna wielkość pliku JPEG XL
+
+W panelu eksportu wybierz JPEG XL i włącz **Maksymalna wielkość pliku**.
+Ustaw limit w MB (1 MB = 1 000 000 bajtów, 0,1–1000 MB).
+Tryb działa na kompresji stratnej; wyłącza ręczną regulację jakości, a
+przełączenie na bezstratną dezaktywuje limit. Głębia bitowa, effort,
+wybrana przestrzeń, metadane i rozdzielczość pozostają ustawieniami użytkownika.
+
+Algorytm analizuje wymiary gotowego obrazu i krzywe kompresji wyznaczone z
+15 458 pomiarów DW8 (1105 źródeł, 1103 kompletne serie). Nie wymaga Pythona,
+bibliotek AI, bazy SQLite ani GPU. Każda próba wykorzystuje ten sam, już
+wyrenderowany obraz. Kompresor jest dokładnie ten z DW8. Wartość jakości 1–99
+dobierana jest adaptacyjnie na podstawie rzeczywistych rozmiarów kompletnego
+pliku, włączając ICC/EXIF/XMP. Do ośmiu prób; algorytm może zakończyć wcześniej
+po uzyskaniu 98% limitu lub po zacieśnieniu przedziału. Nie gwarantuje
+globalnie najwyższej jakości (rozmiar nie zawsze rośnie monotonicznie).
+Przy bardzo małym limicie sprawdza też jakości poniżej Q50; te wartości
+nie były objęte bazą. Nie skaluje zdjęcia i nie usuwa metadanych.
+Jeśli nie znajdzie wyniku mieszczącego się w limicie, zwraca błąd bez
+zapisywania wyniku. Nie ma podglądu jakości kompresji JXL.
+
+Przykład CLI: `greycard export input.RW2 output.jxl --jxl-max-mb 10 --jxl-bits 16 --jxl-effort 7`.
+Można podać ułamkowe MB, np. 10.5. Flaga jest alternatywą dla
+`--jxl-quality` i `--jxl-lossless`. Podanie ręcznej jakości w CLI
+wyłącza zapisany limit. Szczegóły: [notes](docs/DW9_JXL_SIZE_PL.md).
+
+Niezmienione: dotychczasowe tryby jakości/bezstratny, szybkość kodera,
+polityka ICC, metadane, opcja pominięcia wbudowanej korekcji obiektywu DNG.
+Wydanie DW8 pozostaje dostępne osobno.
+
+---
+
+# Greycard DW8 (0.14.1-dw8) — historia
 
 Greycard DW8 ma wspólny numer wersji dla obu platform. [Najnowsze wydanie na GitHubie](https://github.com/dariuszby-arch/greycard-dw/releases/tag/v0.14.1-dw8)
 

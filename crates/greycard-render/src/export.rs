@@ -1747,6 +1747,8 @@ impl Settings {
             let j = self.jxl.normalized();
             if j.lossless {
                 s.push_str(" lossless");
+            } else if let Some(limit) = j.max_bytes {
+                s.push_str(&format!(" automatic quality, maximum {limit} bytes"));
             } else {
                 s.push_str(&format!(" quality {}%", j.quality));
             }

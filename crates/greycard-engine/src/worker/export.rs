@@ -156,7 +156,13 @@ impl Unwritten {
         };
         let settings = &self.written.settings;
         let packet = settings.metadata != greycard_render::export::Metadata::None;
-        pixels.saturating_add(encoded_reckoning(settings.format, pixels, packet))
+        let held = pixels.saturating_add(encoded_reckoning(settings.format, pixels, packet));
+        // Size targeting can retain the best encoded buffer while encoding another.
+        if settings.format == greycard_render::export::Format::Jxl && !settings.jxl.lossless {
+            held.saturating_add(settings.jxl.max_bytes.unwrap_or(0).min(pixels.saturating_mul(2)))
+        } else {
+            held
+        }
     }
 }
 

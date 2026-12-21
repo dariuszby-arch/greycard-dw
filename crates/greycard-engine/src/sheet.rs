@@ -274,6 +274,8 @@ impl Sheet {
         }
         if s.jxl.lossless {
             s.jxl.quality = 100;
+        } else if s.jxl.max_bytes.is_some() {
+            s.jxl.quality = 0;
         }
         if s.format != export::Format::Jpeg.name() {
             s.quality = 0.0;
@@ -918,11 +920,31 @@ mod jxl_tests {
     use super::*;
 
     #[test]
+    fn dw9_jxl_maximum_file_size_preset_roundtrip() {
+        let mut sheet = Sheet { format: "JPEG XL".into(), ..Default::default() };
+        sheet.jxl.max_bytes = Some(10_500_000);
+        let text = serde_json::to_string(&sheet).unwrap();
+        let back: Sheet = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.settings().jxl.max_bytes, Some(10_500_000));
+        assert!(back.same(&sheet));
+        let mut different = back.clone();
+        different.jxl.quality = 73;
+        assert!(different.same(&sheet));
+        different.jxl.max_bytes = Some(9_000_000);
+        assert!(!different.same(&sheet));
+        different.jxl.lossless = true;
+        assert_eq!(different.settings().jxl.max_bytes, None);
+        let old: Sheet = serde_json::from_str(r#"{"export_format":"JPEG XL"}"#).unwrap();
+        assert_eq!(old.jxl.max_bytes, None);
+    }
+
+    #[test]
     fn jxl_choices_survive_settings_and_preset_roundtrips() {
         let sheet = Sheet {
             format: "JPEG XL".into(),
             jxl: export::JxlSettings {
                 quality: 87,
+                max_bytes: None,
                 effort: 5,
                 bits: 8,
                 lossless: true,

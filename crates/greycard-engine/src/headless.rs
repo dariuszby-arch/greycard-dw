@@ -70,6 +70,7 @@ pub struct Request {
     /// The copyright each file carries, as `author`.
     pub copyright: Option<String>,
     pub jxl_quality: Option<u8>,
+    pub jxl_max_bytes: Option<u64>,
     pub jxl_effort: Option<u8>,
     pub jxl_lossless: Option<bool>,
     pub jxl_bits: Option<u8>,
@@ -263,12 +264,23 @@ pub fn plan(
     let mut sheet_settings = sheet.settings();
     if let Some(q) = req.jxl_quality {
         sheet_settings.jxl.quality = q;
+        sheet_settings.jxl.max_bytes = None;
     }
     if let Some(e) = req.jxl_effort {
         sheet_settings.jxl.effort = e;
     }
     if let Some(l) = req.jxl_lossless {
         sheet_settings.jxl.lossless = l;
+        if l {
+            sheet_settings.jxl.max_bytes = None;
+        }
+    }
+    if let Some(limit) = req.jxl_max_bytes {
+        anyhow::ensure!(limit > 0, "JPEG XL maximum file size must be positive");
+        anyhow::ensure!(req.jxl_lossless != Some(true) && req.jxl_quality.is_none(),
+            "JPEG XL maximum file size is incompatible with explicit quality or lossless");
+        sheet_settings.jxl.lossless = false;
+        sheet_settings.jxl.max_bytes = Some(limit);
     }
     if let Some(b) = req.jxl_bits {
         sheet_settings.jxl.bits = b;
@@ -478,6 +490,10 @@ pub fn plan(
         }
         (None, settings, preset_name)
     };
+    anyhow::ensure!(
+        req.jxl_max_bytes.is_none() || settings.format == export::Format::Jxl,
+        "--jxl-max-mb requires JPEG XL output"
+    );
     let on_exists = sheet.on_exists();
     if on_exists == export::OnExists::OverwriteIfChanged {
         for (frame, sidecar) in frames.iter_mut().zip(&sidecars) {

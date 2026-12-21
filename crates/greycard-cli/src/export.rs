@@ -84,6 +84,10 @@ pub(crate) struct ExportArgs {
     /// JPEG XL lossy quality, 1..100 (not a file size percentage)
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=100))]
     jxl_quality: Option<u8>,
+    /// Maximum complete JPEG XL file size in decimal MB (0.1..1000).
+    #[arg(long = "jxl-max-mb", value_name = "MB", value_parser = parse_jxl_mb,
+          conflicts_with_all = ["jxl_quality", "jxl_lossless"])]
+    jxl_max_bytes: Option<u64>,
     /// JPEG XL effort, 1..9; independent of quality
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=9))]
     jxl_effort: Option<u8>,
@@ -105,6 +109,15 @@ pub(crate) struct ExportArgs {
     /// Omit the embedded ICC profile from JPEG XL
     #[arg(long)]
     jxl_no_icc: bool,
+}
+
+/// Parse decimal MB without allowing nonfinite, zero or unbounded values.
+fn parse_jxl_mb(text: &str) -> std::result::Result<u64, String> {
+    let mb: f64 = text.replace(',', ".").parse().map_err(|_| "invalid size in MB".to_string())?;
+    if !(0.1..=1000.0).contains(&mb) {
+        return Err("JPEG XL maximum size must be 0.1..1000 MB".to_string());
+    }
+    Ok((mb * 1_000_000.0).round() as u64)
 }
 
 impl ExportArgs {
@@ -136,6 +149,7 @@ impl ExportArgs {
             author: self.author,
             copyright: self.copyright,
             jxl_quality: self.jxl_quality,
+            jxl_max_bytes: self.jxl_max_bytes,
             jxl_effort: self.jxl_effort,
             jxl_lossless: if self.jxl_lossless {
                 Some(true)
@@ -302,5 +316,22 @@ mod jxl_tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn dw9_jxl_max_mb_cli() {
+        let line = Line::try_parse_from([
+            "export", "in.png", "out.jxl", "--jxl-max-mb", "10.5",
+        ]).unwrap();
+        assert_eq!(line.args.request().unwrap().jxl_max_bytes, Some(10_500_000));
+        for value in ["0", "NaN", "1001", "inf", "-1"] {
+            assert!(Line::try_parse_from(["export", "in.png", "out.jxl", "--jxl-max-mb", value]).is_err());
+        }
+        for args in [
+            vec!["export", "in.png", "out.jxl", "--jxl-max-mb", "10", "--jxl-quality", "85"],
+            vec!["export", "in.png", "out.jxl", "--jxl-max-mb", "10", "--jxl-lossless"],
+        ] {
+            assert!(Line::try_parse_from(args).is_err());
+        }
     }
 }

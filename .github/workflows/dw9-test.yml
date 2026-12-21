@@ -1,0 +1,183 @@
+name: Greycard DW9 test packages
+
+'on':
+  push:
+    branches:
+      - dw9-jxl-max-size
+
+concurrency:
+  group: greycard-dw9-test
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_BUILD_JOBS: '3'
+  GREYCARD_RELEASE: '1'
+  LCMS2_STATIC: '1'
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    env:
+      # Explicit selection lets CMake keep its Release optimization flags.
+      CMAKE_GENERATOR: Visual Studio 18 2026
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+    - name: Prepare JPEG XL sources
+      shell: bash
+      run: |
+        set -euo pipefail
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        if [ ! -f Cargo.toml ]; then
+          git -c http.https://github.com/.extraheader= fetch --depth=1 https://github.com/jessolmstead/greycard.git refs/tags/v0.14.1
+          test "$(git rev-parse FETCH_HEAD^{commit})" = 4fe2c50b310b6c896c76380f814ad97fb576f827
+          git archive FETCH_HEAD -- . ':(exclude).github/workflows' | tar -xf -
+          git apply --whitespace=nowarn dw-bootstrap/greycard-dw.patch
+        fi
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      with:
+        toolchain: 1.98.0
+    - name: Prepare pinned bundled FFmpeg (Windows only)
+      run: |
+        set -euo pipefail
+        mkdir -p target/dw-runtime
+        curl -fL --retry 3 https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-full_build.zip -o target/dw-runtime/ffmpeg.zip
+        python scripts/prepare-dw-ffmpeg.py target/dw-runtime/ffmpeg.zip target/dw-runtime/ffmpeg
+        target/dw-runtime/ffmpeg/ffmpeg.exe -version
+        target/dw-runtime/ffmpeg/ffmpeg.exe -hide_banner -h encoder=libjxl > target/dw-runtime/libjxl-options.txt 2>&1
+        grep -q -- '-xyb' target/dw-runtime/libjxl-options.txt
+        target/dw-runtime/ffmpeg/ffprobe.exe -version
+        echo "GREYCARD_DW_TEST_FFMPEG=$(cygpath -w "$PWD/target/dw-runtime/ffmpeg/ffmpeg.exe")" >> "$GITHUB_ENV"
+        rm target/dw-runtime/ffmpeg.zip
+    - name: Build Windows
+      run: cargo build --locked --release -p greycard-ui -p greycard-cli --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0'
+    - name: DW9 JPEG XL tests
+      run: cargo test --locked --release -p greycard-render -p greycard-cli dw9_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --test-threads=1
+    - name: Check Windows libjxl Release optimization
+      run: |
+        python - <<'PY'
+        from pathlib import Path
+        caches = list(Path('target/release/build').glob('jpegxl-sys-*/out/build/CMakeCache.txt'))
+        if not caches:
+            raise SystemExit('libjxl CMake cache not found')
+        for cache in caches:
+            release = next((line.partition('=')[2]
+                            for line in cache.read_text(errors='replace').splitlines()
+                            if line.startswith('CMAKE_CXX_FLAGS_RELEASE:')), '')
+            print(f'{cache}: CMAKE_CXX_FLAGS_RELEASE={release}')
+            if not any(flag in ('/O2', '/Ox', '-O2', '-O3') for flag in release.split()):
+                raise SystemExit('libjxl Release build lacks compiler optimization')
+        PY
+    - name: Package notices
+      run: |
+        cargo install cargo-about --locked --version 0.9.3 --features cli
+        scripts/notices.sh
+    - name: Portable package and startup check
+      id: package
+      run: |
+        set -euo pipefail
+        mkdir -p target/dw-runtime
+        curl -fL --retry 3 https://github.com/jessolmstead/greycard/releases/download/v0.14.1/greycard-0.14.1-x86_64-windows.zip -o target/dw-runtime/windows.zip
+        curl -fL --retry 3 https://github.com/jessolmstead/greycard/releases/download/v0.14.1/SHA256SUMS -o target/dw-runtime/SHA256SUMS
+        python - <<'PY'
+        import hashlib, pathlib, zipfile
+        p=pathlib.Path('target/dw-runtime')
+        want={line.split()[1]:line.split()[0] for line in (p/'SHA256SUMS').read_text().splitlines()}
+        assert hashlib.sha256((p/'windows.zip').read_bytes()).hexdigest()==want['greycard-0.14.1-x86_64-windows.zip']
+        zipfile.ZipFile(p/'windows.zip').extractall(p/'windows')
+        PY
+        version=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])' | tr -d '\r')
+        python scripts/package-dw.py --platform windows --binaries target/release --runtime target/dw-runtime/windows/bin --ffmpeg-runtime target/dw-runtime/ffmpeg
+        stage="dist-dw/Greycard_DW_${version}_Windows_x64"
+        "$stage/greycard.exe" --version | tr -d '\r' | grep -Fx "greycard $version"
+        "$stage/Greycard_DW.exe" --version | tr -d '\r' | grep -Fx "greycard-ui $version"
+        # Verify the actual staged application resolves its own bundled
+        # encoder, not a system tool, and writes RGB16/XYB.
+        test -f "$stage/dw-ffmpeg/ffmpeg.exe"
+        test -f "$stage/dw-ffmpeg/ffprobe.exe"
+        "$stage/dw-ffmpeg/ffmpeg.exe" -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=320x200:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v tiff -update 1 -y target/dw-runtime/fast-smoke.tif
+        RUST_LOG=info "$stage/greycard.exe" -v export target/dw-runtime/fast-smoke.tif target/dw-runtime/fast-smoke.jxl --cpu --no-sidecars --long-edge 320 --jxl-quality 95 --jxl-bits 16 --jxl-effort 7 --jxl-lossy --jxl-no-icc > target/dw-runtime/fast-smoke.log 2>&1
+        cat target/dw-runtime/fast-smoke.log
+        grep -q 'JPEG XL backend: bundled FFmpeg' target/dw-runtime/fast-smoke.log
+        "$stage/dw-ffmpeg/ffprobe.exe" -v error -show_entries stream=width,height,pix_fmt,bits_per_raw_sample -of default=nw=1 target/dw-runtime/fast-smoke.jxl
+        RUST_LOG=info "$stage/greycard.exe" -v export target/dw-runtime/fast-smoke.tif target/dw-runtime/dw9-limit.jxl --cpu --no-sidecars --long-edge 320 --jxl-max-mb 0.1 --jxl-bits 16 --jxl-effort 7 --on-exists overwrite
+        python -c 'from pathlib import Path; p=Path("target/dw-runtime/dw9-limit.jxl"); assert 0 < p.stat().st_size <= 100000'
+        "$stage/dw-ffmpeg/ffprobe.exe" -v error -show_entries stream=width,height -of default=nw=1 target/dw-runtime/dw9-limit.jxl
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "path=$stage.zip" >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: Greycard-DW-Windows-${{ steps.package.outputs.version }}
+        path: ${{ steps.package.outputs.path }}
+        if-no-files-found: error
+        retention-days: 90
+  mx:
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+    - name: Debian 12 build dependencies
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential cmake pkg-config curl git ca-certificates python3 unzip xz-utils liblcms2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev file desktop-file-utils squashfs-tools ffmpeg
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+    - name: Prepare JPEG XL sources
+      shell: bash
+      run: |
+        set -euo pipefail
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        if [ ! -f Cargo.toml ]; then
+          git -c http.https://github.com/.extraheader= fetch --depth=1 https://github.com/jessolmstead/greycard.git refs/tags/v0.14.1
+          test "$(git rev-parse FETCH_HEAD^{commit})" = 4fe2c50b310b6c896c76380f814ad97fb576f827
+          git archive FETCH_HEAD -- . ':(exclude).github/workflows' | tar -xf -
+          git apply --whitespace=nowarn dw-bootstrap/greycard-dw.patch
+        fi
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      with:
+        toolchain: 1.98.0
+    - name: Build for MX 23
+      run: cargo build --locked --release -p greycard-ui -p greycard-cli --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0'
+    - name: DW9 JPEG XL tests
+      run: cargo test --locked --release -p greycard-render -p greycard-cli dw9_ --config 'profile.release.package.greycard-ui.opt-level=0' --config 'profile.release.package.greycard-slint.opt-level=0' -- --test-threads=1
+    - name: Package notices
+      run: |
+        cargo install cargo-about --locked --version 0.9.3 --features cli
+        scripts/notices.sh
+    - name: MX AppImage
+      id: package
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p target/dw-runtime
+        cd target/dw-runtime
+        curl -fL --retry 3 https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-linux-x64-1.28.0.tgz -o ort.tgz
+        echo 'a3e1b79d7bb1bf09696ce675f49e4064e6c81f6202b8225624fff0e93f8d6407  ort.tgz' | sha256sum -c -
+        tar xf ort.tgz
+        curl -fL --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o appimagetool
+        echo 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool' | sha256sum -c -
+        curl -fL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o runtime
+        echo '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime' | sha256sum -c -
+        chmod +x appimagetool runtime
+        cd ../..
+        version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+        python3 scripts/package-dw.py --platform mx --binaries target/release --runtime target/dw-runtime/onnxruntime-linux-x64-1.28.0/lib
+        stage="dist-dw/Greycard_DW_${version}_MX_Linux_x86_64"
+        ARCH=x86_64 target/dw-runtime/appimagetool --appimage-extract-and-run --no-appstream --runtime-file target/dw-runtime/runtime "$stage.AppDir" "$stage.AppImage"
+        "$stage.AppImage" --appimage-extract-and-run --cli --version | grep -Fx "greycard $version"
+        "$stage.AppImage" --appimage-extract-and-run --version | grep -Fx "greycard-ui $version"
+        ffmpeg -nostdin -hide_banner -v error -f lavfi -i "testsrc=size=320x200:rate=1" -frames:v 1 -pix_fmt rgb48le -c:v tiff -update 1 -y target/dw-runtime/dw9-smoke.tif
+        RUST_LOG=info "$stage.AppImage" --appimage-extract-and-run --cli -v export target/dw-runtime/dw9-smoke.tif target/dw-runtime/dw9-limit.jxl --cpu --no-sidecars --long-edge 320 --jxl-max-mb 0.1 --jxl-bits 16 --jxl-effort 7 --on-exists overwrite
+        python3 -c 'from pathlib import Path; p=Path("target/dw-runtime/dw9-limit.jxl"); assert 0 < p.stat().st_size <= 100000'
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "path=$stage.AppImage" >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: Greycard-DW-MX-${{ steps.package.outputs.version }}
+        path: ${{ steps.package.outputs.path }}
+        if-no-files-found: error
+        retention-days: 90

@@ -4,6 +4,7 @@
 use super::{Output, Pixels};
 #[cfg(any(windows, test))]
 mod fast;
+mod max_size;
 use anyhow::{Context, Result, bail, ensure};
 use jpegxl_sys::color::color_encoding::*;
 use jpegxl_sys::common::types::*;
@@ -18,6 +19,9 @@ use std::{ffi::c_void, mem::MaybeUninit, ptr};
 #[serde(default)]
 pub struct JxlSettings {
     pub quality: u8,
+    /// Maximum complete file size in bytes, in lossy mode only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
     pub lossless: bool,
     pub effort: u8,
     pub bits: u8,
@@ -29,6 +33,7 @@ impl Default for JxlSettings {
     fn default() -> Self {
         Self {
             quality: 95,
+            max_bytes: None,
             lossless: false,
             effort: 7,
             bits: 16,
@@ -42,6 +47,7 @@ impl JxlSettings {
     pub fn normalized(self) -> Self {
         Self {
             quality: self.quality.clamp(1, 100),
+            max_bytes: if self.lossless { None } else { self.max_bytes },
             effort: self.effort.clamp(1, 9),
             bits: if self.bits == 8 { 8 } else { 16 },
             ..self
@@ -175,7 +181,35 @@ pub(super) fn encode(
     xmp: Option<&str>,
 ) -> Result<Vec<u8>> {
     let original = std::env::var("GREYCARD_JXL_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("original"));
-    encode_with_mode(pixels, width, height, grey, settings, space, embed_profile, exif, xmp, original)
+    let settings = settings.normalized();
+    if let Some(limit) = settings.max_bytes {
+        ensure!(limit > 0, "JPEG XL maximum file size must be positive");
+        let outcome = max_size::search(u64::from(width) * u64::from(height), limit, |quality| {
+            let trial = JxlSettings { quality, max_bytes: None, ..settings };
+            let bytes = encode_with_mode(
+                pixels, width, height, grey, &trial, space, embed_profile, exif, xmp, original,
+            )?;
+            tracing::info!(
+                "JPEG XL size trial: Q{quality}, {} bytes, limit {limit}",
+                bytes.len()
+            );
+            Ok::<_, anyhow::Error>(bytes)
+        })?;
+        let Some(selected) = outcome.best else {
+            bail!(
+                "JPEG XL maximum file size of {limit} bytes could not be reached ({} trials, smallest {} bytes); no file written",
+                outcome.attempts,
+                outcome.smallest.unwrap_or(0)
+            );
+        };
+        ensure!(selected.bytes.len() as u64 <= limit, "JPEG XL size limit exceeded");
+        tracing::info!(
+            "JPEG XL size target: Q{}, {} bytes / {limit}, {} trials",
+            selected.quality, selected.bytes.len(), outcome.attempts
+        );
+        return Ok(selected.bytes);
+    }
+    encode_with_mode(pixels, width, height, grey, &settings, space, embed_profile, exif, xmp, original)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -414,6 +448,45 @@ mod tests {
             assert_eq!(opened.bits, 16);
             assert!(opened.image.data.iter().all(|v| v.is_finite()));
             println!("DW4 original={original}: {} bytes, MAE {mae}", bytes.len());
+        }
+        greycard_core::testing::remove_dir_retry(&dir);
+    }
+
+    #[test]
+    fn dw9_maximum_size_real_encode_and_no_write_when_impossible() {
+        use super::super::Format;
+        greycard_core::picture::register_jxl();
+        let (w, h) = (128u32, 96u32);
+        let dir = super::super::grey_tests::scratch("dw9-jxl-max-size");
+        for bits in [8u8, 16u8] {
+            let count = (w * h * 3) as usize;
+            let pixels = if bits == 8 {
+                Pixels::Eight((0..count).map(|i| (i * 73 + i / 7) as u8).collect())
+            } else {
+                Pixels::Sixteen((0..count).map(|i| (i * 997 + i / 7) as u16).collect())
+            };
+            let rendered = Rendered { width: w, height: h, pixels, picture: None };
+            let mut settings = Settings {
+                format: Format::Jxl,
+                jxl: JxlSettings { quality: 85, effort: 3, bits, ..Default::default() },
+                ..Settings::default()
+            };
+            let origin = Origin::default();
+            let path = dir.join(format!("limit-{bits}.jxl"));
+            write(&rendered, &settings, &path, None, &origin).unwrap();
+            let cap = std::fs::metadata(&path).unwrap().len();
+            settings.jxl.max_bytes = Some(cap);
+            write(&rendered, &settings, &path, None, &origin).unwrap();
+            let accepted = std::fs::read(&path).unwrap();
+            assert!(accepted.len() as u64 <= cap);
+            let image = image::ImageReader::open(&path).unwrap().into_decoder().unwrap();
+            assert_eq!(image.dimensions(), (w, h));
+            settings.jxl.max_bytes = Some(1);
+            assert!(write(&rendered, &settings, &path, None, &origin).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), accepted);
+            let absent = dir.join(format!("impossible-{bits}.jxl"));
+            assert!(write(&rendered, &settings, &absent, None, &origin).is_err());
+            assert!(!absent.exists());
         }
         greycard_core::testing::remove_dir_retry(&dir);
     }

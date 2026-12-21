@@ -196,6 +196,9 @@ pub(crate) fn read_sheet(app: &App) -> Sheet {
         quality: app.get_export_quality(),
         jxl: export::JxlSettings {
             quality: app.get_export_jxl_quality().round().clamp(1.0, 100.0) as u8,
+            max_bytes: (app.get_export_jxl_max_size() && !app.get_export_jxl_lossless()).then(|| {
+                (app.get_export_jxl_max_mb().clamp(0.1, 1000.0) * 10.0).round() as u64 * 100_000
+            }),
             effort: app.get_export_jxl_effort().round().clamp(1.0, 9.0) as u8,
             lossless: app.get_export_jxl_lossless(),
             bits: if app.get_export_jxl_bits() == "8-bit" {
@@ -236,6 +239,8 @@ pub(crate) fn show_sheet(app: &App, s: &Sheet) {
     app.set_export_jxl_quality(s.jxl.quality as f32);
     app.set_export_jxl_effort(s.jxl.effort as f32);
     app.set_export_jxl_lossless(s.jxl.lossless);
+    app.set_export_jxl_max_size(!s.jxl.lossless && s.jxl.max_bytes.is_some());
+    app.set_export_jxl_max_mb(s.jxl.max_bytes.map_or(10.0, |n| n as f32 / 1_000_000.0));
     app.set_export_jxl_bits(if s.jxl.bits == 8 { "8-bit" } else { "16-bit" }.into());
     app.set_export_jxl_exif(s.jxl.exif);
     app.set_export_jxl_xmp(s.jxl.xmp);

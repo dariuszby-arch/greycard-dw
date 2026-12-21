@@ -2917,6 +2917,8 @@ export component App inherits Window {
     in-out property <float> export-jxl-quality: 95;
     in-out property <float> export-jxl-effort: 7;
     in-out property <bool> export-jxl-lossless: false;
+    in-out property <bool> export-jxl-max-size: false;
+    in-out property <float> export-jxl-max-mb: 10;
     in-out property <string> export-jxl-bits: "16-bit";
     in-out property <bool> export-jxl-exif: true;
     in-out property <bool> export-jxl-xmp: true;
@@ -3006,6 +3008,8 @@ export component App inherits Window {
     changed export-jxl-quality => { root.export-sheet-changed(); }
     changed export-jxl-effort => { root.export-sheet-changed(); }
     changed export-jxl-lossless => { root.export-sheet-changed(); }
+    changed export-jxl-max-size => { root.export-sheet-changed(); }
+    changed export-jxl-max-mb => { root.export-sheet-changed(); }
     changed export-jxl-bits => { root.export-sheet-changed(); }
     changed export-jxl-exif => { root.export-sheet-changed(); }
     changed export-jxl-xmp => { root.export-sheet-changed(); }
@@ -7452,6 +7456,8 @@ export component App inherits Window {
         export-jxl-quality <=> root.export-jxl-quality;
         export-jxl-effort <=> root.export-jxl-effort;
         export-jxl-lossless <=> root.export-jxl-lossless;
+        export-jxl-max-size <=> root.export-jxl-max-size;
+        export-jxl-max-mb <=> root.export-jxl-max-mb;
         export-jxl-bits <=> root.export-jxl-bits;
         export-jxl-exif <=> root.export-jxl-exif;
         export-jxl-xmp <=> root.export-jxl-xmp;
