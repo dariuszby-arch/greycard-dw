@@ -181,7 +181,7 @@ pub(super) fn encoded_reckoning(
     let copies = if packet { 2 } else { 1 };
     match format {
         Format::Tiff | Format::Tiff8 | Format::WebP => pixels,
-        // Conservative allowance for libjxl's image planes and encoder scratch.
+        // Conservative allowance for JPEG XL image planes and encoder scratch.
         Format::Jxl => pixels.saturating_mul(12).saturating_add(32 * 1024 * 1024),
         Format::Png => pixels.saturating_mul(copies),
         Format::Jpeg => (pixels / 2).saturating_mul(copies),

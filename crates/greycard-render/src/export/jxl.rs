@@ -1,18 +1,14 @@
-//! JPEG XL through the reference libjxl encoder. All native objects
-//! are owned for one encode and released on every error path.
-
-use super::{Output, Pixels};
-#[cfg(any(windows, test))]
-mod fast;
+//! JPEG XL through Jixel (pure Rust); no libjxl or external FFmpeg backend.
+//! Keep the DW9 encoder interface and complete-file size search unchanged.
+use super::{Output, Pixels, Space};
 mod max_size;
-use anyhow::{Context, Result, bail, ensure};
-use jpegxl_sys::color::color_encoding::*;
-use jpegxl_sys::common::types::*;
-use jpegxl_sys::encoder::encode::*;
-use jpegxl_sys::metadata::codestream_header::JxlBasicInfo;
-use jpegxl_sys::threads::thread_parallel_runner::*;
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use jixel::{
+    CodingTransform, ColorEncoding, EncodeConfig, Primaries, Speed, encode_image,
+    encode_image_16bit, encode_image_gray, encode_image_gray_16bit,
+};
 use serde::{Deserialize, Serialize};
-use std::{ffi::c_void, mem::MaybeUninit, ptr};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The options kept separately from JPEG's quality, in sheets and presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,116 +50,24 @@ impl JxlSettings {
         }
     }
 
-    /// libjxl's JPEG-style scale. Lossy 100 remains explicitly lossy;
+    /// Jixel's JPEG-style scale. Lossy 100 remains explicitly lossy;
     /// the distinct lossless switch sets both distance zero and lossless.
     pub fn distance(self) -> f32 {
         if self.lossless {
             return 0.0;
         }
-        // SAFETY: this pure function accepts any quality in 0..=100.
-        unsafe { JxlEncoderDistanceFromQuality(self.quality.clamp(1, 100) as f32) }.max(0.01)
+        jixel::distance_from_quality(f32::from(self.quality.clamp(1, 100))).max(0.01)
     }
-}
-
-struct Encoder {
-    enc: *mut JxlEncoder,
-    runner: *mut c_void,
-}
-
-impl Encoder {
-    fn new() -> Result<Self> {
-        // SAFETY: null selects libjxl's default memory manager.
-        let enc = unsafe { JxlEncoderCreate(ptr::null()) };
-        ensure!(!enc.is_null(), "allocating the JPEG XL encoder");
-        let mut this = Self {
-            enc,
-            runner: ptr::null_mut(),
-        };
-        // Limit workers and their scratch memory on machines with many cores.
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
-        tracing::info!("JPEG XL backend: native libjxl, workers={threads}");
-        // SAFETY: the owned runner outlives the encoder and its work.
-        this.runner = unsafe { JxlThreadParallelRunnerCreate(ptr::null(), threads) };
-        ensure!(!this.runner.is_null(), "allocating JPEG XL worker threads");
-        // SAFETY: both objects are live and owned by this guard.
-        this.check(
-            unsafe { JxlEncoderSetParallelRunner(enc, JxlThreadParallelRunner, this.runner) },
-            "worker threads",
-        )?;
-        Ok(this)
-    }
-
-    fn check(&self, status: JxlEncoderStatus, operation: &str) -> Result<()> {
-        if status != JxlEncoderStatus::Success {
-            // SAFETY: the encoder remains live until this guard is dropped.
-            let error = unsafe { JxlEncoderGetError(self.enc) };
-            bail!("JPEG XL {operation}: {status:?} ({error:?})");
-        }
-        Ok(())
-    }
-
-    fn add_box(&self, kind: [u8; 4], bytes: &[u8]) -> Result<()> {
-        let kind = JxlBoxType(kind.map(|c| c as std::ffi::c_char));
-        // SAFETY: libjxl copies both the four-byte type and this valid payload.
-        self.check(
-            unsafe { JxlEncoderAddBox(self.enc, &kind, bytes.as_ptr(), bytes.len(), false.into()) },
-            "metadata",
-        )
-    }
-}
-
-impl Drop for Encoder {
-    fn drop(&mut self) {
-        // SAFETY: each object was created by its matching constructor;
-        // the encoder is destroyed before the runner it borrows.
-        unsafe {
-            JxlEncoderDestroy(self.enc);
-            if !self.runner.is_null() {
-                JxlThreadParallelRunnerDestroy(self.runner);
-            }
-        }
-    }
-}
-
-/// A JPEG XL always describes its colors. With ICC off, the built-in
-/// spaces use structured chromaticities and a transfer function, with
-/// no ICC byte payload. An arbitrary file profile needs its ICC.
-fn structured(space: &Output) -> Result<JxlColorEncoding> {
-    let s = space
-        .space()
-        .context("JPEG XL with a custom output profile requires Embed profile")?;
-    let rgb = s.rgb();
-    let grey = s.is_grey();
-    Ok(JxlColorEncoding {
-        color_space: if grey {
-            JxlColorSpace::Gray
-        } else {
-            JxlColorSpace::Rgb
-        },
-        white_point: JxlWhitePoint::Custom,
-        white_point_xy: if grey {
-            [0.3457, 0.3585]
-        } else {
-            [rgb.white.x, rgb.white.y]
-        },
-        primaries: JxlPrimaries::Custom,
-        primaries_red_xy: [rgb.red.x, rgb.red.y],
-        primaries_green_xy: [rgb.green.x, rgb.green.y],
-        primaries_blue_xy: [rgb.blue.x, rgb.blue.y],
-        transfer_function: if s.gamma().is_some() {
-            JxlTransferFunction::Gamma
-        } else {
-            JxlTransferFunction::SRGB
-        },
-        // JPEG XL stores the inverse of the profile's decoding gamma.
-        gamma: s.gamma().map_or(0.0, |g| 1.0 / g),
-        rendering_intent: JxlRenderingIntent::Relative,
-    })
 }
 
 /// DW4 experiment: XYB only for lossy standard sRGB RGB. Keep the
 /// original encoding for lossless, grayscale, wider gamuts and custom ICC.
-fn use_original_profile(settings: &JxlSettings, grey: bool, space: &Output, original: bool) -> bool {
+fn use_original_profile(
+    settings: &JxlSettings,
+    grey: bool,
+    space: &Output,
+    original: bool,
+) -> bool {
     original || settings.lossless || grey || space.space() != Some(super::Space::Srgb)
 }
 
@@ -180,14 +84,28 @@ pub(super) fn encode(
     exif: Option<&[u8]>,
     xmp: Option<&str>,
 ) -> Result<Vec<u8>> {
-    let original = std::env::var("GREYCARD_JXL_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("original"));
+    let original =
+        std::env::var("GREYCARD_JXL_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("original"));
     let settings = settings.normalized();
     if let Some(limit) = settings.max_bytes {
         ensure!(limit > 0, "JPEG XL maximum file size must be positive");
         let outcome = max_size::search(u64::from(width) * u64::from(height), limit, |quality| {
-            let trial = JxlSettings { quality, max_bytes: None, ..settings };
+            let trial = JxlSettings {
+                quality,
+                max_bytes: None,
+                ..settings
+            };
             let bytes = encode_with_mode(
-                pixels, width, height, grey, &trial, space, embed_profile, exif, xmp, original,
+                pixels,
+                width,
+                height,
+                grey,
+                &trial,
+                space,
+                embed_profile,
+                exif,
+                xmp,
+                original,
             )?;
             tracing::info!(
                 "JPEG XL size trial: Q{quality}, {} bytes, limit {limit}",
@@ -202,14 +120,61 @@ pub(super) fn encode(
                 outcome.smallest.unwrap_or(0)
             );
         };
-        ensure!(selected.bytes.len() as u64 <= limit, "JPEG XL size limit exceeded");
+        ensure!(
+            selected.bytes.len() as u64 <= limit,
+            "JPEG XL size limit exceeded"
+        );
         tracing::info!(
             "JPEG XL size target: Q{}, {} bytes / {limit}, {} trials",
-            selected.quality, selected.bytes.len(), outcome.attempts
+            selected.quality,
+            selected.bytes.len(),
+            outcome.attempts
         );
         return Ok(selected.bytes);
     }
-    encode_with_mode(pixels, width, height, grey, &settings, space, embed_profile, exif, xmp, original)
+    encode_with_mode(
+        pixels,
+        width,
+        height,
+        grey,
+        &settings,
+        space,
+        embed_profile,
+        exif,
+        xmp,
+        original,
+    )
+}
+
+/// Jixel can name these spaces without an ICC. Gamma and custom profiles
+/// need the real ICC rather than being incorrectly labelled as sRGB.
+fn named(space: &Output) -> Option<ColorEncoding> {
+    match space.space()? {
+        Space::Srgb => Some(ColorEncoding::srgb()),
+        Space::DisplayP3 => Some(ColorEncoding::display_p3()),
+        Space::Rec2020 => Some(ColorEncoding {
+            primaries: Primaries::Bt2020,
+            ..ColorEncoding::srgb()
+        }),
+        _ => None,
+    }
+}
+
+/// The nine DW effort values now select Jixel's real speed tiers. Keep
+/// the default and lossless exports at Fast; higher effort is opt-in.
+fn speed(settings: &JxlSettings) -> Speed {
+    if settings.lossless {
+        // DW8/DW9 deliberately optimized lossless exports; the existing
+        // effort control is not exposed for lossless. Do not select slow trees.
+        return Speed::Fast;
+    }
+    match settings.effort {
+        1..=2 => Speed::UltraFast,
+        3..=4 => Speed::Fastest,
+        5..=7 => Speed::Fast,
+        8 => Speed::Medium,
+        _ => Speed::MediumSlow,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -226,170 +191,86 @@ fn encode_with_mode(
     original: bool,
 ) -> Result<Vec<u8>> {
     let settings = settings.normalized();
-    let original_profile = use_original_profile(&settings, grey, space, original);
-    let channels = if grey { 1 } else { 3 };
-    let (data, len, data_type, bits) = match pixels {
-        Pixels::Eight(p) => (p.as_ptr().cast::<c_void>(), p.len(), JxlDataType::Uint8, 8),
-        Pixels::Sixteen(p) => (
-            p.as_ptr().cast::<c_void>(),
-            p.len() * 2,
-            JxlDataType::Uint16,
-            16,
-        ),
-    };
     ensure!(
         width > 0 && height > 0,
         "JPEG XL dimensions must be nonzero"
     );
-    let expected = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|n| n.checked_mul(channels as usize))
-        .and_then(|n| n.checked_mul(bits / 8))
+    let (w, h) = (width as usize, height as usize);
+    let expected = w
+        .checked_mul(h)
+        .and_then(|n| n.checked_mul(if grey { 1 } else { 3 }))
         .context("JPEG XL dimensions overflow")?;
+    let (len, bits) = match pixels {
+        Pixels::Eight(p) => (p.len(), 8),
+        Pixels::Sixteen(p) => (p.len(), 16),
+    };
     ensure!(len == expected, "JPEG XL pixel buffer has the wrong length");
     ensure!(
-        settings.bits as usize == bits,
+        settings.bits == bits,
         "JPEG XL sample depth differs from the rendered pixels"
     );
     let started = std::time::Instant::now();
-    // Windows only. Keep the native backend for explicit Original mode
-    // (including all lossless, grayscale and non-sRGB profiles). For
-    // lossy sRGB, bundled FFmpeg uses XYB without ICC, or Original when
-    // exact profile embedding is requested.
-    #[cfg(windows)]
-    if !original_profile
-        && !std::env::var("GREYCARD_JXL_BACKEND").is_ok_and(|v| v.eq_ignore_ascii_case("native"))
-        && let Some(exe) = fast::bundled_ffmpeg()
-    {
-        match fast::encode(&exe, pixels, width, height, &settings, space, embed_profile, exif, xmp) {
-            Ok(bytes) => {
-                tracing::info!(
-                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, mode {}, distance {:.4}, {} bytes, {:.3}s",
-                    settings.quality, settings.effort, settings.lossless,
-                    if embed_profile { "original" } else { "XYB" },
-                    settings.distance(), bytes.len(), started.elapsed().as_secs_f64()
-                );
-                return Ok(bytes);
-            }
-            Err(e) => tracing::warn!("JPEG XL bundled FFmpeg rejected: {e:#}; using native libjxl"),
-        }
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let mut config = EncodeConfig::default()
+        .with_speed(speed(&settings))
+        .with_num_threads(workers)
+        .with_lossless(settings.lossless);
+    if !settings.lossless {
+        config = config.with_distance(settings.distance());
     }
-    // On Windows an explicit Embed profile request must also keep its
-    // full ICC when FFmpeg is unavailable/rejected. Native libjxl's XYB
-    // path may replace sRGB ICC with equivalent structured fields.
-    // Leave the validated MX DW4 policies unchanged.
-    #[cfg(windows)]
-    let original_profile = original_profile || embed_profile;
-    let encoder = Encoder::new()?;
-    let enc = encoder.enc;
-    // SAFETY: the C initializer initializes every used field; reserved bytes
-    // start zeroed. All subsequent pointers refer to live local objects.
-    unsafe {
-        encoder.check(JxlEncoderUseContainer(enc, true.into()), "container")?;
-        let mut basic = MaybeUninit::<JxlBasicInfo>::zeroed();
-        JxlEncoderInitBasicInfo(basic.as_mut_ptr());
-        let mut basic = basic.assume_init();
-        basic.xsize = width;
-        basic.ysize = height;
-        basic.bits_per_sample = bits as u32;
-        basic.num_color_channels = channels;
-        // The original ICC still describes source colors, not internal XYB.
-        basic.uses_original_profile = original_profile.into();
-        encoder.check(JxlEncoderSetBasicInfo(enc, &basic), "image information")?;
-        if embed_profile {
-            let icc = space.icc()?;
-            encoder.check(
-                JxlEncoderSetICCProfile(enc, icc.as_ptr(), icc.len()),
-                "ICC profile",
-            )?;
-        } else {
-            encoder.check(
-                JxlEncoderSetColorEncoding(enc, &structured(space)?),
-                "color encoding",
-            )?;
-        }
-        let frame = JxlEncoderFrameSettingsCreate(enc, ptr::null());
-        ensure!(!frame.is_null(), "allocating JPEG XL frame settings");
-        encoder.check(
-            JxlEncoderFrameSettingsSetOption(
-                frame,
-                JxlEncoderFrameSettingId::Effort,
-                settings.effort as i64,
-            ),
-            "effort",
-        )?;
-        // Grayscale stays a one-channel Modular image in lossy mode too.
-        // This also avoids a VarDCT grayscale channel mismatch in jxl-oxide.
-        if grey {
-            encoder.check(
-                JxlEncoderFrameSettingsSetOption(frame, JxlEncoderFrameSettingId::Modular, 1),
-                "grayscale coding",
-            )?;
-        }
-        encoder.check(
-            JxlEncoderSetFrameLossless(frame, settings.lossless.into()),
-            "lossless mode",
-        )?;
-        encoder.check(
-            JxlEncoderSetFrameDistance(frame, settings.distance()),
-            "quality",
-        )?;
-        let exif = exif.filter(|_| settings.exif);
-        let xmp = xmp.filter(|_| settings.xmp);
-        if exif.is_some() || xmp.is_some() {
-            encoder.check(JxlEncoderUseBoxes(enc), "metadata boxes")?;
-            if let Some(tiff) = exif {
-                // ISO 18181: a four-byte big-endian offset, followed by TIFF.
-                // Greycard's payload is already bare TIFF (no JPEG APP1 prefix).
-                let mut payload = vec![0; 4];
-                payload.extend_from_slice(tiff);
-                encoder.add_box(*b"Exif", &payload)?;
-            }
-            if let Some(packet) = xmp {
-                encoder.add_box(*b"xml ", packet.as_bytes())?;
-            }
-        }
-        let format = JxlPixelFormat {
-            num_channels: channels,
-            data_type,
-            endianness: JxlEndianness::Native,
-            align: 0,
-        };
-        encoder.check(JxlEncoderAddImageFrame(frame, &format, data, len), "pixels")?;
-        JxlEncoderCloseInput(enc);
-        let mut bytes = vec![0u8; 64 * 1024];
-        let mut used = 0;
-        loop {
-            let mut next = bytes.as_mut_ptr().add(used);
-            let mut available = bytes.len() - used;
-            let status = JxlEncoderProcessOutput(enc, &mut next, &mut available);
-            used = bytes.len() - available;
-            if status == JxlEncoderStatus::NeedMoreOutput {
-                let size = bytes
-                    .len()
-                    .checked_mul(2)
-                    .context("JPEG XL output is too large")?;
-                bytes
-                    .try_reserve(size - bytes.len())
-                    .context("allocating JPEG XL output")?;
-                bytes.resize(size, 0);
-            } else {
-                encoder.check(status, "encoding")?;
-                bytes.truncate(used);
-                tracing::info!(
-                    "JPEG XL encode: {width}x{height}, {bits} bits, quality {}, effort {}, lossless {}, mode {}, distance {:.4}, {} bytes, {:.3}s",
-                    settings.quality,
-                    settings.effort,
-                    settings.lossless,
-                    if original_profile { "original" } else { "XYB" },
-                    settings.distance(),
-                    used,
-                    started.elapsed().as_secs_f64()
-                );
-                return Ok(bytes);
-            }
-        }
+    let color = named(space);
+    if let Some(color) = color {
+        config = config.with_color_encoding(color);
     }
+    if color.is_none() && !embed_profile {
+        ensure!(
+            space.space().is_some(),
+            "JPEG XL with a custom output profile requires Embed profile"
+        );
+        tracing::info!("JPEG XL: preserving the required ICC for a space Jixel cannot name");
+    }
+    let keep_icc = embed_profile || color.is_none();
+    if keep_icc {
+        config = config.with_icc_profile(space.icc()?);
+    }
+    let original_profile = use_original_profile(&settings, grey, space, original) || keep_icc;
+    if original_profile {
+        config = config.with_coding_transform(CodingTransform::YCbCr);
+    }
+    // Avoid multi-frame/experimental layers to retain compatibility with
+    // older readers and keep the DW5 thumbnail fallback dependable.
+    config = config
+        .with_crop_frames(false)
+        .with_ink_layer(false)
+        .with_vector_layers(false)
+        .with_function_fields(false)
+        .with_patches(false);
+    if let Some(exif) = exif.filter(|_| settings.exif) {
+        config = config.with_exif(exif.to_vec());
+    }
+    if let Some(xmp) = xmp.filter(|_| settings.xmp) {
+        config = config.with_xmp(xmp.as_bytes().to_vec());
+    }
+    tracing::info!("JPEG XL backend: Rust Jixel, workers={workers}");
+    let bytes = catch_unwind(AssertUnwindSafe(|| match (pixels, grey) {
+        (Pixels::Eight(p), false) => encode_image(p, w, h, &config),
+        (Pixels::Eight(p), true) => encode_image_gray(p, w, h, &config),
+        (Pixels::Sixteen(p), false) => encode_image_16bit(p, w, h, &config),
+        (Pixels::Sixteen(p), true) => encode_image_gray_16bit(p, w, h, &config),
+    }))
+    .map_err(|_| anyhow!("the JPEG XL encoder panicked"))?
+    .map_err(|e| anyhow!("JPEG XL encoder: {e:?}"))?;
+    tracing::info!(
+        "JPEG XL encode: {width}x{height}, {bits} bits input, quality {}, effort {}, lossless {}, mode {}, distance {:.4}, {} bytes, {:.3}s",
+        settings.quality,
+        settings.effort,
+        settings.lossless,
+        if original_profile { "original" } else { "XYB" },
+        settings.distance(),
+        bytes.len(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -404,15 +285,28 @@ mod tests {
         let srgb: Output = Space::Srgb.into();
         assert!(!use_original_profile(&s, false, &srgb, false));
         assert!(use_original_profile(&s, false, &srgb, true));
-        assert!(use_original_profile(&JxlSettings { lossless: true, ..s }, false, &srgb, false));
+        assert!(use_original_profile(
+            &JxlSettings {
+                lossless: true,
+                ..s
+            },
+            false,
+            &srgb,
+            false
+        ));
         assert!(use_original_profile(&s, true, &srgb, false));
-        for space in [Space::AdobeRgb, Space::DisplayP3, Space::ProPhotoRgb, Space::Rec2020] {
+        for space in [
+            Space::AdobeRgb,
+            Space::DisplayP3,
+            Space::ProPhotoRgb,
+            Space::Rec2020,
+        ] {
             assert!(use_original_profile(&s, false, &space.into(), false));
         }
     }
 
     #[test]
-    fn dw4_xyb_and_original_encode_same_rgb16_with_metadata() {
+    fn dw10_xyb_and_original_encode_rgb16_with_metadata() {
         greycard_core::picture::register_jxl();
         let (w, h) = (128u32, 96u32);
         let mut samples = Vec::new();
@@ -429,17 +323,43 @@ mod tests {
         let s = JxlSettings::default();
         let dir = super::super::grey_tests::scratch("dw4-xyb-ab");
         for original in [true, false] {
-            let bytes = encode_with_mode(&p, w, h, false, &s, &Space::Srgb.into(), true, None, Some("DW4 XMP test"), original).unwrap();
-            let img = jxl_oxide::JxlImage::read_with_defaults(std::io::Cursor::new(&bytes)).unwrap();
+            let bytes = encode_with_mode(
+                &p,
+                w,
+                h,
+                false,
+                &s,
+                &Space::Srgb.into(),
+                original,
+                None,
+                Some("DW4 XMP test"),
+                original,
+            )
+            .unwrap();
+            let img =
+                jxl_oxide::JxlImage::read_with_defaults(std::io::Cursor::new(&bytes)).unwrap();
             assert_eq!(img.image_header().metadata.bit_depth.bits_per_sample(), 16);
             let mut decoder = image::ImageReader::new(std::io::Cursor::new(&bytes))
-                .with_guessed_format().unwrap().into_decoder().unwrap();
+                .with_guessed_format()
+                .unwrap()
+                .into_decoder()
+                .unwrap();
             assert_eq!(decoder.dimensions(), (w, h));
             assert!(decoder.icc_profile().unwrap().is_some());
-            assert_eq!(decoder.xmp_metadata().unwrap().as_deref(), Some(b"DW4 XMP test".as_slice()));
-            let back = image::DynamicImage::from_decoder(decoder).unwrap().to_rgb16();
-            let mae = back.as_raw().iter().zip(&samples)
-                .map(|(&a, &b)| f64::from(a.abs_diff(b))).sum::<f64>() / samples.len() as f64;
+            assert_eq!(
+                decoder.xmp_metadata().unwrap().as_deref(),
+                Some(b"DW4 XMP test".as_slice())
+            );
+            let back = image::DynamicImage::from_decoder(decoder)
+                .unwrap()
+                .to_rgb16();
+            let mae = back
+                .as_raw()
+                .iter()
+                .zip(&samples)
+                .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+                .sum::<f64>()
+                / samples.len() as f64;
             // Broad sanity bound for the lossy color pipeline, not a quality ranking.
             assert!(mae < 3000.0, "original={original}: MAE {mae}");
             let path = dir.join(format!("mode-{original}.jxl"));
@@ -450,6 +370,63 @@ mod tests {
             println!("DW4 original={original}: {} bytes, MAE {mae}", bytes.len());
         }
         greycard_core::testing::remove_dir_retry(&dir);
+    }
+
+    #[test]
+    fn dw10_lossy_8_and_16_bit_and_original_icc() {
+        greycard_core::picture::register_jxl();
+        let (w, h) = (128u32, 96u32);
+        for bits in [8u8, 16] {
+            for embed in [false, true] {
+                let pixels = if bits == 8 {
+                    Pixels::Eight((0..w * h * 3).map(|i| (i * 13 + i / 17) as u8).collect())
+                } else {
+                    Pixels::Sixteen((0..w * h * 3).map(|i| (i * 173 + i / 7) as u16).collect())
+                };
+                let settings = JxlSettings {
+                    quality: 95,
+                    bits,
+                    ..Default::default()
+                };
+                let out = encode(
+                    &pixels,
+                    w,
+                    h,
+                    false,
+                    &settings,
+                    &Space::Srgb.into(),
+                    embed,
+                    None,
+                    None,
+                )
+                .unwrap();
+                let raw =
+                    jxl_oxide::JxlImage::read_with_defaults(std::io::Cursor::new(&out)).unwrap();
+                assert_eq!(
+                    raw.image_header().metadata.bit_depth.bits_per_sample(),
+                    u32::from(bits)
+                );
+                assert_eq!(
+                    raw.original_icc(),
+                    embed.then(|| Space::Srgb.icc().unwrap()).as_deref()
+                );
+                let decoded = image::ImageReader::new(std::io::Cursor::new(&out))
+                    .with_guessed_format()
+                    .unwrap()
+                    .into_decoder()
+                    .unwrap();
+                assert_eq!(decoded.dimensions(), (w, h));
+                assert_eq!(
+                    decoded.color_type(),
+                    if bits == 8 {
+                        image::ColorType::Rgb8
+                    } else {
+                        image::ColorType::Rgb16
+                    }
+                );
+                assert!(image::DynamicImage::from_decoder(decoded).is_ok());
+            }
+        }
     }
 
     #[test]
@@ -465,10 +442,20 @@ mod tests {
             } else {
                 Pixels::Sixteen((0..count).map(|i| (i * 997 + i / 7) as u16).collect())
             };
-            let rendered = Rendered { width: w, height: h, pixels, picture: None };
+            let rendered = Rendered {
+                width: w,
+                height: h,
+                pixels,
+                picture: None,
+            };
             let mut settings = Settings {
                 format: Format::Jxl,
-                jxl: JxlSettings { quality: 85, effort: 3, bits, ..Default::default() },
+                jxl: JxlSettings {
+                    quality: 85,
+                    effort: 3,
+                    bits,
+                    ..Default::default()
+                },
                 ..Settings::default()
             };
             let origin = Origin::default();
@@ -479,7 +466,10 @@ mod tests {
             write(&rendered, &settings, &path, None, &origin).unwrap();
             let accepted = std::fs::read(&path).unwrap();
             assert!(accepted.len() as u64 <= cap);
-            let image = image::ImageReader::open(&path).unwrap().into_decoder().unwrap();
+            let image = image::ImageReader::open(&path)
+                .unwrap()
+                .into_decoder()
+                .unwrap();
             assert_eq!(image.dimensions(), (w, h));
             settings.jxl.max_bytes = Some(1);
             assert!(write(&rendered, &settings, &path, None, &origin).is_err());
@@ -492,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn quality_and_effort_are_independent_and_lossless_is_explicit() {
+    fn dw10_quality_and_effort_are_independent_and_lossless_is_explicit() {
         let mut last = f32::INFINITY;
         for quality in 1..=100 {
             let settings = JxlSettings {
@@ -523,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn dw3_tiff_and_jxl_keep_baked_edits_and_icc_on_neutral_open() {
+    fn dw10_tiff_and_jxl_keep_baked_edits_and_icc_on_neutral_open() {
         use super::super::{Format, Sharpen, render};
         use crate::finish::Source;
         use greycard_core::image::WorkingImage;
@@ -659,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn lossless_roundtrips_all_integer_samples_in_rgb_and_grey() {
+    fn dw10_lossless_roundtrips_all_integer_samples_in_rgb_and_grey() {
         greycard_core::picture::register_jxl();
         let (w, h) = (256, 2);
         for grey in [false, true] {
@@ -706,8 +696,51 @@ mod tests {
         }
     }
 
+    /// Generated, not a private photo. CI also opens it through the editor
+    /// and prepares a large thumbnail (the previous 96 MP regression).
     #[test]
-    fn metadata_toggles_and_policies_and_unicode_paths() {
+    #[ignore = "96 MP fixture; run explicitly in CI"]
+    fn dw10_generate_large_jxl() {
+        let path = std::path::PathBuf::from(
+            std::env::var_os("GREYCARD_DW_LARGE_JXL").expect("fixture path"),
+        );
+        let (w, h) = (12000u32, 8000u32);
+        let mut p = Vec::with_capacity((w * h * 3) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                p.extend([
+                    (x * 5 + y * 3) as u16,
+                    (x * 3 + y * 7) as u16,
+                    (x * 7 + y * 5) as u16,
+                ]);
+            }
+        }
+        let settings = JxlSettings {
+            lossless: true,
+            bits: 16,
+            ..Default::default()
+        };
+        let bytes = encode(
+            &Pixels::Sixteen(p),
+            w,
+            h,
+            false,
+            &settings,
+            &Space::Srgb.into(),
+            true,
+            None,
+            None,
+        )
+        .unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        println!(
+            "DW10 generated 96 MP JPEG XL: {} bytes",
+            std::fs::metadata(path).unwrap().len()
+        );
+    }
+
+    #[test]
+    fn dw10_metadata_toggles_and_policies_and_unicode_paths() {
         let dir = std::env::temp_dir().join(format!("greycard-dw-jxl-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let source = greycard_core::decode::RawMetadata {
@@ -774,11 +807,17 @@ mod tests {
     }
 
     #[test]
-    fn no_icc_uses_structured_colors_and_rejects_wrong_buffers() {
+    fn dw10_named_colors_and_required_icc_and_wrong_buffers() {
         greycard_core::picture::register_jxl();
         for space in Space::ALL.into_iter().chain(Space::GREY) {
             let grey = space.is_grey();
-            let p = Pixels::Sixteen(vec![31001; 8 * 8 * if grey { 1 } else { 3 }]);
+            // Do not use equal RGB channels: Jixel intentionally reduces
+            // a neutral RGB-only lossless file to one channel when possible.
+            let p = Pixels::Sixteen(if grey {
+                vec![31001; 8 * 8]
+            } else {
+                [31001, 31002, 31003].repeat(8 * 8)
+            });
             let bytes = encode(
                 &p,
                 8,
@@ -796,7 +835,11 @@ mod tests {
             .unwrap();
             let img =
                 jxl_oxide::JxlImage::read_with_defaults(std::io::Cursor::new(&bytes)).unwrap();
-            assert!(img.original_icc().is_none());
+            if named(&space.into()).is_some() {
+                assert!(img.original_icc().is_none());
+            } else {
+                assert_eq!(img.original_icc(), Some(space.icc().unwrap().as_slice()));
+            }
             let decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
                 .with_guessed_format()
                 .unwrap()
@@ -817,8 +860,8 @@ mod tests {
                     back.as_rgb16()
                         .unwrap()
                         .as_raw()
-                        .iter()
-                        .all(|v| *v == 31001)
+                        .chunks_exact(3)
+                        .all(|p| p == [31001, 31002, 31003])
                 );
             }
         }

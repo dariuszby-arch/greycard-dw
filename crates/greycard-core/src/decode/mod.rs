@@ -14,7 +14,7 @@ use crate::raw::{Orientation, RawFrame};
 mod buffers;
 mod focus;
 mod pef;
-mod rating;
+pub(crate) mod rating;
 pub mod rawler_backend;
 mod sparse;
 pub mod style;

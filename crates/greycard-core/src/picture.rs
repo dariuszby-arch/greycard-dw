@@ -122,8 +122,8 @@ mod jxl;
 
 /// JPEG XL input interpretation used by thumbnail and develop keys.
 /// 3: retain the original RGB/grey ICC profile (DW3), rather than a
-/// generated equivalent. Other input formats keep their cache keys.
-pub const JXL_DECODE: u16 = 3;
+/// generated equivalent. 4: DW10 Rust jxl-rs reader. Other input formats keep their cache keys.
+pub const JXL_DECODE: u16 = 4;
 
 pub fn register_jxl() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -908,8 +908,10 @@ pub enum JxlThumbnail {
 
 pub fn jxl_thumbnail_path(path: &Path, size: u32) -> Result<JxlThumbnail> {
     let bytes = std::fs::read(path)?;
-    if let Some((w, h, rgb)) = jxl::large_thumbnail(&bytes, size)? {
-        return Ok(JxlThumbnail::Ready(w, h, rgb));
+    match jxl::large_thumbnail(&bytes, size) {
+        Ok(Some((w, h, rgb))) => return Ok(JxlThumbnail::Ready(w, h, rgb)),
+        Ok(None) => {},
+        Err(e) => log::warn!("JPEG XL streaming thumbnail failed ({e}); trying the Rust jxl-rs reader"),
     }
     let samples = jxl::decode(&bytes)?;
     Ok(JxlThumbnail::Samples(samples.image, samples.icc))
@@ -934,7 +936,7 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture> {
     if jxl::matches(bytes) {
         let samples = jxl::decode(bytes)?;
         let mut tags = samples.exif.as_deref().and_then(read_tags);
-        // jxl-oxide already applies codestream orientation.
+        // Both Rust decoders apply codestream orientation.
         if let Some(tags) = &mut tags {
             tags.orientation = Orientation::Normal;
         }

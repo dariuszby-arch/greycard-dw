@@ -470,7 +470,9 @@ fn a_grey_file_is_one_channel_under_its_profile() {
             settings.embed_profile = false;
             write(&r, &settings, &path, None, &origin).unwrap();
             let bytes = std::fs::read(&path).unwrap();
-            assert_eq!(embedded(&path, &bytes), None, "{what}");
+            // Jixel cannot describe Gray Gamma 2.2 without an ICC.
+            // DW10 retains the required profile instead of changing colors.
+            assert_eq!(embedded(&path, &bytes), (format == Format::Jxl).then(|| icc.clone()), "{what}");
             // Three channels under a grey space, or one under a color
             // space, are no file.
             let color = rendered(

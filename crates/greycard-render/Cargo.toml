@@ -39,12 +39,8 @@ unicode-script = "0.5"
 # stays off, so no WebP is read as a picture.
 image-webp = "0.2"
 serde.workspace = true
-# The reference JPEG XL encoder, statically built into both packages.
-jpegxl-sys = { version = "0.14", features = ["vendored"] }
-# Validate fast Windows JPEG XL headers before accepting the output.
-jxl-oxide = { version = "0.12.6", features = ["image"] }
-# Private seekable TIFF staging for exact ICC on the Windows backend.
-tempfile = "3.27"
+# Pure Rust JPEG XL encoder, pinned to the version tested upstream.
+jixel = { version = "=0.5.17", default-features = false, features = ["avx", "sse", "neon"] }
 
 [features]
 # The test helpers the editor's own tests share with these (a camera
@@ -55,6 +51,8 @@ tempfile = "3.27"
 testing = ["greycard-core/testing"]
 
 [dev-dependencies]
+# Independently verify codestream headers and ICC in tests.
+jxl-oxide = { version = "0.12.6", features = ["image"] }
 # The scratch folder's removal the tests share.
 greycard-core = { path = "../greycard-core", features = ["testing"] }
 # The WebP export read back: its pixels, profile, EXIF, and XMP.

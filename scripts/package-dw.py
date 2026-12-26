@@ -30,12 +30,13 @@ if a.platform == 'windows':
             shutil.copy2(a.gcc_runtime / dll, stage / dll)
     if a.pthread:
         shutil.copy2(a.pthread, stage / a.pthread.name)
-    if not a.ffmpeg_runtime:
-        p.error('DW5 Windows package requires its pinned FFmpeg runtime')
-    for exe in ('ffmpeg.exe', 'ffprobe.exe'):
-        if not (a.ffmpeg_runtime / exe).is_file():
-            p.error(f'Missing bundled {exe}')
-    shutil.copytree(a.ffmpeg_runtime, stage / 'dw-ffmpeg', dirs_exist_ok=True)
+    # DW10 packages no libjxl-enabled FFmpeg. Older DW workflows can
+    # still pass the runtime when building their own versions.
+    if a.ffmpeg_runtime:
+        for exe in ('ffmpeg.exe', 'ffprobe.exe'):
+            if not (a.ffmpeg_runtime / exe).is_file():
+                p.error(f'Missing bundled {exe}')
+        shutil.copytree(a.ffmpeg_runtime, stage / 'dw-ffmpeg', dirs_exist_ok=True)
     out = a.output / (name + '.zip')
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=8) as z:
         for f in sorted(stage.rglob('*')):

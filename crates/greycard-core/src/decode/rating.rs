@@ -90,6 +90,33 @@ impl Pieces for &[u8] {
     }
 }
 
+/// A seekable picture's metadata pieces, without buffering the whole file.
+pub(crate) struct Plain<R> {
+    file: R,
+    len: u64,
+    buf: Vec<u8>,
+}
+
+impl<R: Read + Seek> Plain<R> {
+    pub(crate) fn new(file: R, len: u64) -> Self {
+        Plain { file, len, buf: Vec::new() }
+    }
+}
+
+impl<R: Read + Seek> Pieces for Plain<R> {
+    fn size(&self) -> u64 { self.len }
+
+    fn piece(&mut self, at: u64, n: u64) -> std::io::Result<&[u8]> {
+        at.checked_add(n).filter(|&end| end <= self.len)
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof))?;
+        let n = usize::try_from(n).map_err(std::io::Error::other)?;
+        self.buf.resize(n, 0);
+        self.file.seek(std::io::SeekFrom::Start(at))?;
+        self.file.read_exact(&mut self.buf)?;
+        Ok(&self.buf)
+    }
+}
+
 /// The rating's bytes in `file`, by the format its head says it is;
 /// nothing for a format that keeps none where this looks.
 pub(crate) fn read<P: Pieces>(file: &mut P) -> CameraRating {

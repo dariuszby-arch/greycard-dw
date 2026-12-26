@@ -1900,7 +1900,7 @@ pub fn write_seen(
                 grey,
                 &settings.jxl,
                 // ICC describes the samples even when embedding is off.
-                // libjxl writes the structured color encoding in that case.
+                // Jixel writes named colors where available; other spaces require ICC.
                 &settings.space,
                 settings.embed_profile,
                 payload.as_deref(),

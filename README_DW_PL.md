@@ -1,4 +1,19 @@
-# Greycard DW9 (0.14.1-dw9) — wersja testowa
+# Greycard DW10 (0.14.1-dw10) — eksperymentalna wersja Rust
+
+## DW10 — wymiana kodeka JPEG XL
+
+Jixel 0.5.17 (zapis) oraz jxl-rs 0.8.0 (odczyt), bez libjxl i bez dołączonego FFmpeg.
+Bazą pozostaje DW9. Zostawiono kontrolę jakości, bezstratności, 8/16 bitów,
+EXIF/XMP, limit maksymalny i wszystkie pozostałe funkcje DW9. Wymagany ICC
+pozostaje zapisany dla przestrzeni, których Jixel nie umie nazwać bez profilu.
+Odczyt jxl-oxide pozostaje jako ograniczona pamięciowo ścieżka zgodności
+oraz strumieniowa ścieżka dużych miniatur. Testy porównawcze DW9/DW10 są
+niezbędne (model rozmiaru oparto na pomiarach DW9, a Jixel ma inną krzywą).
+Jixel może zapisać rozszerzone próbki 8-bitowe jako 8 bitów w trybie
+stratnym, gdy każdy 16-bitowy poziom jest wielokrotnością 257.
+W trybie bezstratnym biblioteka zachowuje zadane próbki 16-bitowe.
+
+Poniższe sekcje DW1–DW9 opisują historię, nie aktualny backend DW10.
 
 ## DW9 — maksymalna wielkość pliku JPEG XL
 

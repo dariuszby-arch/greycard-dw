@@ -12,7 +12,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# Main decoder is the JPEG XL project’s Rust implementation. The existing
+# Rust decoder still bounds frame headers and is a compatibility fallback.
+jxl = "=0.8.0"
 jxl-oxide = { version = "0.12.6", features = ["image"] }
+brotli-decompressor = "5"
 log.workspace = true
 rawler.workspace = true
 image.workspace = true
