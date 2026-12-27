@@ -21,6 +21,9 @@ use tempfile::NamedTempFile;
 const SIGNATURE: &[u8; 12] = b"\0\0\0\x0cJXL \r\n\x87\n";
 const KIND: [u8; 4] = *b"gcd ";
 const MAGIC: &[u8; 8] = b"DWGCD\0\x01\0";
+// An editable recipe is explicitly stored against the same source image.
+// v1 remains archival (in particular, converted/rendered exports).
+const EDITABLE_MAGIC: &[u8; 8] = b"DWGCD\0\x02\0";
 const HEADER: usize = MAGIC.len() + 8 + 32;
 /// Bound the disk read and the decompressed data separately.
 pub const MAX_GCD: u64 = 64 * 1024 * 1024;
@@ -174,6 +177,8 @@ pub fn newest<'a>(a: &'a [u8], b: &'a [u8]) -> io::Result<&'a [u8]> {
     match (saved_at(a)?, saved_at(b)?) {
         (Some(a_time), Some(b_time)) if a_time > b_time => Ok(a),
         (Some(a_time), Some(b_time)) if b_time > a_time => Ok(b),
+        (Some(a_time), Some(b_time)) if a_time == b_time && is_parent(a, b) => Ok(b),
+        (Some(a_time), Some(b_time)) if a_time == b_time && is_parent(b, a) => Ok(a),
         _ => Err(invalid(
             "different GCDs with equal or unknown save times; resolve manually",
         )),
@@ -181,12 +186,16 @@ pub fn newest<'a>(a: &'a [u8], b: &'a [u8]) -> io::Result<&'a [u8]> {
 }
 
 fn pack(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    pack_kind(bytes, false)
+}
+
+fn pack_kind(bytes: &[u8], editable: bool) -> io::Result<Vec<u8>> {
     if bytes.len() as u64 > MAX_GCD {
         return Err(invalid("GCD exceeds 64 MiB limit"));
     }
     check_json(bytes)?;
     let mut payload = Vec::new();
-    payload.extend_from_slice(MAGIC);
+    payload.extend_from_slice(if editable { EDITABLE_MAGIC } else { MAGIC });
     payload.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
     payload.extend_from_slice(blake3::hash(bytes).as_bytes());
     let mut encoder = GzEncoder::new(payload, Compression::default());
@@ -199,7 +208,7 @@ fn pack(bytes: &[u8]) -> io::Result<Vec<u8>> {
 }
 
 fn unpack(payload: &[u8]) -> io::Result<Vec<u8>> {
-    if payload.len() < HEADER || &payload[..8] != MAGIC {
+    if payload.len() < HEADER || (&payload[..8] != MAGIC && &payload[..8] != EDITABLE_MAGIC) {
         return Err(invalid("unknown or invalid embedded GCD version"));
     }
     let size = u64::from_be_bytes(payload[8..16].try_into().expect("eight bytes"));
@@ -219,7 +228,13 @@ fn unpack(payload: &[u8]) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn read_embedded(file: &mut (impl Read + Seek), c: &Container) -> io::Result<Option<Vec<u8>>> {
+#[derive(Debug)]
+struct Record {
+    bytes: Vec<u8>,
+    editable: bool,
+}
+
+fn read_record(file: &mut (impl Read + Seek), c: &Container) -> io::Result<Option<Record>> {
     let Some(b) = c.gcd else { return Ok(None) };
     let n = b.end - b.body;
     if n > MAX_PAYLOAD {
@@ -228,7 +243,15 @@ fn read_embedded(file: &mut (impl Read + Seek), c: &Container) -> io::Result<Opt
     let mut payload = vec![0; n as usize];
     file.seek(SeekFrom::Start(b.body))?;
     file.read_exact(&mut payload)?;
-    unpack(&payload).map(Some)
+    let bytes = unpack(&payload)?;
+    Ok(Some(Record {
+        bytes,
+        editable: &payload[..8] == EDITABLE_MAGIC,
+    }))
+}
+
+fn read_embedded(file: &mut (impl Read + Seek), c: &Container) -> io::Result<Option<Vec<u8>>> {
+    Ok(read_record(file, c)?.map(|record| record.bytes))
 }
 
 /// Verify and read the complete archived sidecar, or report its absence.
@@ -327,7 +350,7 @@ fn rewrite(
     gcd: Option<&[u8]>,
     max_bytes: Option<u64>,
 ) -> io::Result<()> {
-    let out = stage_rewrite(source, output, gcd, max_bytes, None)?;
+    let out = stage_rewrite(source, output, gcd, max_bytes, None, false)?;
     finish(out, output)
 }
 
@@ -339,6 +362,7 @@ fn stage_rewrite(
     gcd: Option<&[u8]>,
     max_bytes: Option<u64>,
     replace_expected: Option<&[u8]>,
+    editable: bool,
 ) -> io::Result<NamedTempFile> {
     let mut file = File::open(source)?;
     let c = scan(&mut file)?;
@@ -357,7 +381,7 @@ fn stage_rewrite(
         (None, None) => return Err(invalid("no embedded GCD to remove")),
         _ => {}
     }
-    let payload = gcd.map(pack).transpose()?;
+    let payload = gcd.map(|bytes| pack_kind(bytes, editable)).transpose()?;
     let expected_hash = image_hash(&mut file, &c)?;
     let mut out = output_file(output)?;
     out.write_all(SIGNATURE)?;
@@ -441,7 +465,12 @@ pub fn synchronize(
     let image_meta = ordinary_file(image)?;
     let external_meta = ordinary_file(external)?;
     let image_before = file_hash(image)?;
-    let inside = read(image)?.ok_or_else(|| invalid("no embedded GCD to synchronize"))?;
+    let mut image_file = File::open(image)?;
+    let container = scan(&mut image_file)?;
+    let record = read_record(&mut image_file, &container)?
+        .ok_or_else(|| invalid("no embedded GCD to synchronize"))?;
+    drop(image_file);
+    let inside = record.bytes;
     let outside = read_gcd_file(external)?;
     if inside == outside {
         return Ok(SyncResult::AlreadyEqual);
@@ -452,7 +481,14 @@ pub fn synchronize(
     };
     let (mut staged, destination, old, mode, result) = if winner == outside {
         (
-            stage_rewrite(image, image, Some(&outside), None, Some(&inside))?,
+            stage_rewrite(
+                image,
+                image,
+                Some(&outside),
+                None,
+                Some(&inside),
+                record.editable,
+            )?,
             image,
             inside.as_slice(),
             image_meta.permissions(),
@@ -498,6 +534,320 @@ pub fn synchronize(
     Ok(result)
 }
 
+/// Editor integration. Ordinary external GCD stays the working copy for
+/// index, versions, archive, undo and checked saves. Only marked editable
+/// JXL containers participate in automatic reads; rendered-export archives
+/// are never silently applied to pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveMode {
+    External,
+    Embedded,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LiveResult {
+    Unchanged,
+    EmbeddedSaved,
+    ExternalRestored,
+    ArchivedOnly,
+}
+
+fn jxl_record(path: &Path) -> io::Result<Option<Option<Record>>> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
+    {
+        return Ok(None);
+    }
+    let mut file = File::open(path)?;
+    let mut first = [0; 2];
+    file.read_exact(&mut first)?;
+    if first == [0xff, 0x0a] {
+        return Ok(None); // bare codestream: keep external
+    }
+    let c = scan(&mut file)?;
+    read_record(&mut file, &c).map(Some)
+}
+
+fn bare_jxl(path: &Path) -> io::Result<bool> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
+    {
+        return Ok(false);
+    }
+    let mut first = [0; 2];
+    File::open(path)?.read_exact(&mut first)?;
+    Ok(first == [0xff, 0x0a])
+}
+
+/// Jixel can export a bare codestream with no metadata. For an explicit
+/// embedded-mode save, wrap its exact bytes in a standard container;
+/// no decoder, encoder or full-image allocation is involved.
+fn wrap_bare_editable(image: &Path, external: &Path, data: &[u8]) -> io::Result<()> {
+    let meta = ordinary_file(image)?;
+    ordinary_file(external)?;
+    if !bare_jxl(image)? || read_gcd_file(external)? != data {
+        return Err(invalid("source changed before wrapping"));
+    }
+    let before = file_hash(image)?;
+    let payload = pack_kind(data, true)?;
+    let mut out = output_file(image)?;
+    out.write_all(SIGNATURE)?;
+    out.write_all(b"\0\0\0\x14ftypjxl \0\0\0\0jxl ")?;
+    let size = u32::try_from(payload.len() + 8).map_err(|_| invalid("GCD too large"))?;
+    out.write_all(&size.to_be_bytes())?;
+    out.write_all(&KIND)?;
+    out.write_all(&payload)?;
+    out.write_all(b"\0\0\0\0jxlc")?; // final box extends to EOF
+    io::copy(&mut File::open(image)?, &mut out)?;
+    out.flush()?;
+    let container = scan(&mut out)?;
+    let record =
+        read_record(&mut out, &container)?.ok_or_else(|| invalid("wrapped GCD missing"))?;
+    let codestream = container
+        .boxes
+        .iter()
+        .find(|b| b.kind == *b"jxlc")
+        .ok_or_else(|| invalid("wrapped codestream missing"))?;
+    let mut hash = HashWriter(blake3::Hasher::new());
+    copy_range(&mut out, &mut hash, codestream.body, codestream.end)?;
+    if !record.editable || record.bytes != data || hash.0.finalize() != before {
+        return Err(invalid("wrapped JPEG XL differs"));
+    }
+    out.as_file().set_permissions(meta.permissions())?;
+    out.as_file().sync_all()?;
+    ordinary_file(image)?;
+    ordinary_file(external)?;
+    if file_hash(image)? != before || read_gcd_file(external)? != data {
+        return Err(invalid("source changed during wrapping"));
+    }
+    out.persist(image).map_err(|e| e.error)?;
+    Ok(())
+}
+
+fn external_path(
+    image: &Path,
+    placement: greycard_edit::Placement,
+) -> io::Result<(std::path::PathBuf, bool)> {
+    use greycard_edit::{Placement, Sidecar};
+    let beside = Sidecar::path_in(image, Placement::Beside);
+    let folder = Sidecar::path_in(image, Placement::Folder);
+    match (beside.try_exists()?, folder.try_exists()?) {
+        (true, false) => Ok((beside, true)),
+        (false, true) => Ok((folder, true)),
+        (false, false) => Ok((Sidecar::path_in(image, placement), false)),
+        (true, true) => Err(invalid(
+            "two external sidecar locations: synchronize them first",
+        )),
+    }
+}
+
+fn backup_slot(image: &Path) -> io::Result<std::path::PathBuf> {
+    // Reserve a random name; synchronize's no-clobber write remains the
+    // authority on publishing. Backups have a non-GCD extension so the
+    // library does not confuse them with a frame's working sidecar.
+    let parent = image
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let tempfile = tempfile::Builder::new()
+        .prefix(".greycard-gcd-backup-")
+        .suffix(".gcd.bak")
+        .tempfile_in(parent)?;
+    let path = tempfile.path().to_owned();
+    tempfile.close()?;
+    Ok(path)
+}
+
+fn revision_of(bytes: &[u8]) -> io::Result<Vec<greycard_edit::sync::Revision>> {
+    #[derive(serde::Deserialize)]
+    struct Revisions {
+        #[serde(default)]
+        revisions: Vec<greycard_edit::sync::Revision>,
+    }
+    serde_json::from_slice::<Revisions>(bytes)
+        .map(|r| r.revisions)
+        .map_err(|e| invalid(&format!("invalid GCD revisions: {e}")))
+}
+
+// A previously mirrored revision that survives in the checked save's
+// own history needs no separate backup on every slider commit. If the
+// copies diverge or the relationship cannot be proved, keep the old one.
+fn is_parent(old: &[u8], new: &[u8]) -> bool {
+    let (Ok(old), Ok(new)) = (revision_of(old), revision_of(new)) else {
+        return false;
+    };
+    let Some(last) = old.last() else {
+        return false;
+    };
+    if new.len() < 2 || new.last().is_none_or(|r| r.at < last.at) {
+        return false;
+    }
+    new[..new.len() - 1]
+        .iter()
+        .any(|r| !r.hash.is_empty() && r.hash == last.hash)
+}
+
+fn replace_editable(
+    image: &Path,
+    external: &Path,
+    current: Option<&Record>,
+    data: &[u8],
+) -> io::Result<()> {
+    let meta = ordinary_file(image)?;
+    ordinary_file(external)?;
+    let before = file_hash(image)?;
+    if read_gcd_file(external)? != data
+        || jxl_record(image)?
+            .flatten()
+            .as_ref()
+            .map(|r| (&r.bytes, r.editable))
+            != current.map(|r| (&r.bytes, r.editable))
+    {
+        return Err(invalid(
+            "GCD changed before embedded save; reopen the photograph",
+        ));
+    }
+    let staged = stage_rewrite(
+        image,
+        image,
+        Some(data),
+        None,
+        current.map(|r| r.bytes.as_slice()),
+        true,
+    )?;
+    staged.as_file().set_permissions(meta.permissions())?;
+    staged.as_file().sync_all()?;
+    if let Some(old) = current
+        && old.bytes != data
+        && !is_parent(&old.bytes, data)
+    {
+        let backup = backup_slot(image)?;
+        let mut out = output_file(&backup)?;
+        out.write_all(&old.bytes)?;
+        finish(out, &backup)?;
+        if read_gcd_file(&backup)? != old.bytes {
+            return Err(invalid("backup GCD differs"));
+        }
+        log::warn!(
+            "{}: divergent GCD preserved at {}",
+            image.display(),
+            backup.display()
+        );
+    }
+    ordinary_file(image)?;
+    ordinary_file(external)?;
+    if file_hash(image)? != before || read_gcd_file(external)? != data {
+        return Err(invalid(
+            "image or external GCD changed during embedded save",
+        ));
+    }
+    staged.persist(image).map_err(|e| e.error)?;
+    let checked = jxl_record(image)?
+        .flatten()
+        .ok_or_else(|| invalid("embedded GCD missing"))?;
+    if !checked.editable || checked.bytes != data {
+        return Err(invalid("embedded GCD verification failed"));
+    }
+    Ok(())
+}
+
+/// Before loading a frame, restore or synchronize its editable archive.
+/// No automatic mutation of bare JXL, RAW, or archival converter output.
+/// Call only when the editor permits sidecar writes and before reading
+/// the normal sidecar (never on a live, already-loaded edit).
+pub fn prepare_live(
+    image: &Path,
+    placement: greycard_edit::Placement,
+    mode: LiveMode,
+) -> io::Result<LiveResult> {
+    let Some(Some(record)) = jxl_record(image)? else {
+        return Ok(LiveResult::Unchanged);
+    };
+    if !record.editable {
+        return Ok(LiveResult::ArchivedOnly);
+    }
+    let (external, exists) = external_path(image, placement)?;
+    if !exists {
+        ordinary_file(image)?;
+        if placement == greycard_edit::Placement::Folder {
+            greycard_edit::Sidecar::folder_under(image.parent().unwrap_or(Path::new(".")))?;
+        }
+        extract(image, &external)?;
+        return Ok(LiveResult::ExternalRestored);
+    }
+    let outside = read_gcd_file(&external)?;
+    if outside == record.bytes {
+        return Ok(LiveResult::Unchanged);
+    }
+    let policy = match mode {
+        LiveMode::External => SyncPolicy::ExternalPrimary,
+        LiveMode::Embedded => SyncPolicy::Newest,
+    };
+    let backup = backup_slot(image)?;
+    let result = synchronize(image, &external, &backup, policy)?;
+    log::info!(
+        "{}: divergent GCD backed up to {}",
+        image.display(),
+        backup.display()
+    );
+    Ok(match result {
+        SyncResult::AlreadyEqual => LiveResult::Unchanged,
+        SyncResult::EmbeddedUpdated => LiveResult::EmbeddedSaved,
+        SyncResult::ExternalUpdated => LiveResult::ExternalRestored,
+    })
+}
+
+/// After a checked external save, mirror it into an editable container.
+/// In embedded mode, never overwrite a newer divergent archive behind
+/// the editor's back: retain both and ask for a reopen. In legacy mode
+/// external is authoritative even when older. v1 archival payloads
+/// are not overwritten or converted into active edits automatically.
+pub fn mirror_live(
+    image: &Path,
+    placement: greycard_edit::Placement,
+    mode: LiveMode,
+) -> io::Result<LiveResult> {
+    let Some(record) = jxl_record(image)? else {
+        if mode == LiveMode::Embedded && bare_jxl(image)? {
+            let (external, exists) = external_path(image, placement)?;
+            if exists {
+                let bytes = read_gcd_file(&external)?;
+                wrap_bare_editable(image, &external, &bytes)?;
+                return Ok(LiveResult::EmbeddedSaved);
+            }
+        }
+        return Ok(LiveResult::Unchanged);
+    };
+    if record.as_ref().is_some_and(|r| !r.editable) {
+        return Ok(LiveResult::ArchivedOnly);
+    }
+    if record.is_none() && mode == LiveMode::External {
+        return Ok(LiveResult::Unchanged);
+    }
+    let (external, exists) = external_path(image, placement)?;
+    if !exists {
+        return Ok(LiveResult::Unchanged);
+    }
+    let bytes = read_gcd_file(&external)?;
+    if let Some(old) = &record {
+        if old.bytes == bytes {
+            return Ok(LiveResult::Unchanged);
+        }
+        if mode == LiveMode::Embedded
+            && !is_parent(&old.bytes, &bytes)
+            && newest(&old.bytes, &bytes)? != bytes
+        {
+            return Err(invalid(
+                "newer embedded GCD retained; reopen to synchronize before editing",
+            ));
+        }
+    }
+    replace_editable(image, &external, record.as_ref(), &bytes)?;
+    Ok(LiveResult::EmbeddedSaved)
+}
+
 /// Extract the verified GCD to a new file, byte for byte.
 pub fn extract(source: &Path, output: &Path) -> io::Result<()> {
     let data = read(source)?.ok_or_else(|| invalid("no embedded GCD"))?;
@@ -540,6 +890,130 @@ mod tests {
             host: "test".into(),
         });
         gcd.to_json().into_bytes()
+    }
+
+    #[test]
+    fn live_mode_restores_cache_and_syncs_both_authorities() {
+        use greycard_edit::{Edit, Placement, Sidecar, sync::Stamp};
+        let d = tempfile::tempdir().unwrap();
+        let photo = d.path().join("photo.jxl");
+        let sidecar = Sidecar::path_in(&photo, Placement::Beside);
+        fs::write(&photo, image()).unwrap();
+        let mut edit = Sidecar::starting_at(&Edit::for_picture_neutral());
+        let mut changed = edit.current().clone();
+        changed.light.exposure = 1.0;
+        edit.record(changed);
+        edit.advance(&Stamp {
+            at: 1000,
+            host: "test".into(),
+        });
+        let first = edit.to_json().into_bytes();
+        fs::write(&sidecar, &first).unwrap();
+        assert_eq!(
+            mirror_live(&photo, Placement::Beside, LiveMode::External).unwrap(),
+            LiveResult::Unchanged
+        );
+        assert!(read(&photo).unwrap().is_none());
+        assert_eq!(
+            mirror_live(&photo, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::EmbeddedSaved
+        );
+        assert!(jxl_record(&photo).unwrap().unwrap().unwrap().editable);
+        assert_eq!(read(&photo).unwrap().unwrap(), first);
+        fs::remove_file(&sidecar).unwrap();
+        assert_eq!(
+            prepare_live(&photo, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::ExternalRestored
+        );
+        assert_eq!(fs::read(&sidecar).unwrap(), first);
+        // A valid checked-save descendant in the same second is not a
+        // divergent conflict and does not produce a backup per slider.
+        let mut changed = edit.current().clone();
+        changed.light.exposure = 2.0;
+        edit.record(changed);
+        edit.advance(&Stamp {
+            at: 1000,
+            host: "test".into(),
+        });
+        let second = edit.to_json().into_bytes();
+        fs::write(&sidecar, &second).unwrap();
+        assert_eq!(newest(&first, &second).unwrap(), second);
+        assert_eq!(
+            mirror_live(&photo, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::EmbeddedSaved
+        );
+        assert_eq!(read(&photo).unwrap().unwrap(), second);
+        assert!(!fs::read_dir(d.path()).unwrap().any(|e| {
+            e.unwrap()
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "bak")
+        }));
+        // User explicitly chose external as authoritative, even if the
+        // internal revision is newer. Preserve the displaced copy.
+        fs::write(&sidecar, &first).unwrap();
+        assert_eq!(
+            prepare_live(&photo, Placement::Beside, LiveMode::External).unwrap(),
+            LiveResult::EmbeddedSaved
+        );
+        assert_eq!(read(&photo).unwrap().unwrap(), first);
+        assert!(fs::read_dir(d.path()).unwrap().any(|e| {
+            let p = e.unwrap().path();
+            p.extension().is_some_and(|ext| ext == "bak") && fs::read(&p).unwrap() == second
+        }));
+        // A newer external edit in embedded mode migrates into the image.
+        let later = dated_gcd(3000, 3.0);
+        fs::write(&sidecar, &later).unwrap();
+        assert_eq!(
+            prepare_live(&photo, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::EmbeddedSaved
+        );
+        assert_eq!(read(&photo).unwrap().unwrap(), later);
+        // Newer embedded wins on reopen, with the old external backed up.
+        fs::write(&sidecar, &first).unwrap();
+        assert_eq!(
+            prepare_live(&photo, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::ExternalRestored
+        );
+        assert_eq!(fs::read(&sidecar).unwrap(), later);
+        let stripped = d.path().join("stripped.jxl");
+        remove(&photo, &stripped).unwrap();
+        assert_eq!(fs::read(&stripped).unwrap(), image());
+    }
+
+    #[test]
+    fn converter_archives_and_unsupported_formats_never_auto_apply() {
+        use greycard_edit::{Placement, Sidecar};
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("source.jxl");
+        let photo = d.path().join("rendered.jxl");
+        let archived = dated_gcd(1000, 1.0);
+        fs::write(&source, image()).unwrap();
+        embed(&source, &photo, &archived).unwrap();
+        let before = fs::read(&photo).unwrap();
+        assert_eq!(
+            prepare_live(&photo, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::ArchivedOnly
+        );
+        let sidecar = Sidecar::path_in(&photo, Placement::Beside);
+        assert!(!sidecar.exists());
+        fs::write(&sidecar, dated_gcd(2000, 2.0)).unwrap();
+        assert_eq!(
+            mirror_live(&photo, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::ArchivedOnly
+        );
+        assert_eq!(fs::read(&photo).unwrap(), before);
+        let bare = d.path().join("bare.jxl");
+        fs::write(&bare, b"\xff\x0aimage data").unwrap();
+        assert_eq!(
+            mirror_live(&bare, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::Unchanged
+        );
+        let raw = d.path().join("photo.dng");
+        assert_eq!(
+            mirror_live(&raw, Placement::Beside, LiveMode::Embedded).unwrap(),
+            LiveResult::Unchanged
+        );
     }
 
     #[test]

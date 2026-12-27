@@ -3177,6 +3177,9 @@ export component App inherits Window {
         if (!root.settings-open && !root.sheet-open()) { keys.focus(); }
     }
     in-out property <string> sidecar-placement: "Beside the raw";
+    in-out property <string> dw-gcd-mode: "Off";
+    callback dw-gcd-mode-changed();
+    callback dw-gcd-sync();
     in-out property <bool> xmp-sidecars: false;
     in-out property <bool> jpegs-apart: false;
     callback jpegs-apart-changed();
@@ -7551,6 +7554,9 @@ export component App inherits Window {
         dir-clicked(i) => { root.about-dir-clicked(i); }
         link-clicked(url) => { root.about-link-clicked(url); }
         sidecar-placement <=> root.sidecar-placement;
+        dw-gcd-mode <=> root.dw-gcd-mode;
+        dw-gcd-mode-changed => { root.dw-gcd-mode-changed(); }
+        dw-gcd-sync => { root.dw-gcd-sync(); }
         xmp-sidecars <=> root.xmp-sidecars;
         jpegs-apart <=> root.jpegs-apart;
         jpegs-apart-changed => { root.jpegs-apart-changed(); }

@@ -108,7 +108,7 @@ pub(crate) fn from_disk_knowing(
     fresh: greycard_edit_io::on_disk::Fresh,
     knows: Knows,
 ) -> Held {
-    greycard_library::held::from_disk_knowing(
+    crate::gcd_storage::read_for_editor(
         path,
         sidecars,
         fresh,
@@ -216,7 +216,7 @@ pub(crate) fn bring(
                 // No row: the frame's lift read from a RAF's head, for a
                 // line holding no state, and its camera's stars from the
                 // raw's head, for one with no `.gcd`.
-                let mut held = greycard_library::held::from_disk_knowing(
+                let mut held = crate::gcd_storage::read_for_editor(
                     path,
                     sidecars,
                     fresh,
@@ -251,7 +251,7 @@ pub(crate) fn bring_knowing(
         .zip(knows.par_iter())
         .map(|(path, knows)| {
             let mut held =
-                greycard_library::held::from_disk_knowing(path, sidecars, fresh, shape, *knows);
+                crate::gcd_storage::read_for_editor(path, sidecars, fresh, shape, *knows);
             hold_unreadable(&mut held, path);
             if let Some(read) = read {
                 read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

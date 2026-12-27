@@ -1080,6 +1080,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             show_network_poll(&st, &app);
             show_grid_cell(&app);
             app.set_sidecar_placement(placement_name(st.window.placement).into());
+            app.set_dw_gcd_mode(crate::gcd_storage::mode_name().into());
             app.set_xmp_sidecars(st.window.xmp_sidecars);
             app.set_jpegs_apart(st.views.jpegs_apart);
             app.set_crop_start(st.develop.crop_start.name().into());
@@ -1132,6 +1133,26 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             st.window.xmp_sidecars = app.get_xmp_sidecars();
             let on = st.window.xmp_sidecars;
             keep(&st, |s| s.shared.xmp_sidecars = on);
+        });
+    }
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_dw_gcd_mode_changed(move || {
+            let Some(app) = app_weak.upgrade() else { return; };
+            let st = state.borrow();
+            if !st.window.write_sidecars || st.window.batch { return; }
+            crate::gcd_storage::set_mode(&app.get_dw_gcd_mode());
+            keep(&st, |s| s.shared.dw_gcd_mode = crate::gcd_storage::mode_name().into());
+            app.set_settings_note(tr!("GCD mode applies on the next open or save. Synchronize the current JPEG XL to apply now.").into());
+        });
+    }
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_dw_gcd_sync(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            crate::gcd_storage::sync_current(&mut state.borrow_mut(), &app);
         });
     }
     // A JPEG beside its raw a frame of its own, or the raw's companion:
@@ -1256,7 +1277,9 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
         let (state, app_weak) = (state.clone(), app.as_weak());
         app.on_block_non_raw_auto_changed(move || {
             if let Some(app) = app_weak.upgrade() {
-                keep(&state.borrow(), |s| s.block_non_raw_auto = app.get_block_non_raw_auto());
+                keep(&state.borrow(), |s| {
+                    s.block_non_raw_auto = app.get_block_non_raw_auto()
+                });
             }
         });
     }

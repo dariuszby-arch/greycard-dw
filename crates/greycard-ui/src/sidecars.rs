@@ -166,8 +166,8 @@ fn save_file_checked(st: &mut State, file: usize) -> Option<Checked> {
             if matches!(checked, Checked::Took | Checked::Joined) {
                 taken_from_disk(st, file);
             }
-            crate::library::sidecar_written(st, file);
             landed(st, &path);
+            crate::library::sidecar_written(st, file);
             Some(checked)
         }
         Err(greycard_edit::NotSaved { error, asides }) => {
@@ -420,6 +420,7 @@ pub(crate) fn log_asides(raw: &Path, asides: &greycard_edit::Asides) {
 /// says one fewer; with none left, the status line's word of them
 /// comes off if it still stands.
 pub(crate) fn landed(st: &mut State, raw: &Path) {
+    crate::gcd_storage::after_save(st, raw);
     st.work.unsaved.why.remove(raw);
     if !st.work.unsaved.edits.remove(raw) {
         return;

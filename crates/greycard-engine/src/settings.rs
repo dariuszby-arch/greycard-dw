@@ -43,6 +43,11 @@ pub struct Shared {
     /// changes. The XMPs stay beside the frame whatever this says,
     /// since beside is where Lightroom and darktable look.
     pub sidecars_in_folder: bool,
+    /// Experimental GUI-only GCD synchronization. Off retains the
+    /// existing external-sidecar-only workflow; External and Embedded
+    /// opt into a synchronized, editable JPEG XL archive.
+    #[serde(deserialize_with = "text_leniently")]
+    pub dw_gcd_mode: String,
     /// Whether a camera's JPEG beside a raw of its name is listed as a
     /// frame of its own, as Lightroom's "treat JPEG files next to raw
     /// files as separate photos" lists it. Off by default: the JPEG is
@@ -103,6 +108,7 @@ impl Default for Shared {
             export_preset: String::new(),
             xmp_sidecars: false,
             sidecars_in_folder: false,
+            dw_gcd_mode: "Off".into(),
             jpegs_apart: false,
             lens_on_new: true,
             neutral_pictures: true,

@@ -27,6 +27,7 @@ mod clipboard;
 mod edited;
 mod entry;
 mod finder;
+mod gcd_storage;
 mod gpu_errors;
 mod gpu_lost;
 mod headless;

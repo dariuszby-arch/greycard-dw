@@ -10096,3 +10096,54 @@ msgstr "Maksymalna wielkość pliku"
 #: crates/greycard-slint/ui/panel/deliver.slint
 msgid "File limit (MB)"
 msgstr "Limit pliku (MB)"
+
+msgid "JPEG XL GCD synchronization (experimental)"
+msgstr "Synchronizacja GCD w JPEG XL (eksperymentalna)"
+
+msgid "JPEG XL GCD synchronization"
+msgstr "Synchronizacja GCD w JPEG XL"
+
+msgid "External GCD"
+msgstr "Zewnętrzny GCD"
+
+msgid "Embedded GCD"
+msgstr "GCD w zdjęciu"
+
+msgid "Newest revision wins. The working GCD is kept for compatibility."
+msgstr "Wygrywa najnowsza rewizja. Roboczy GCD pozostaje dla zgodności."
+
+msgid "External GCD wins; different embedded data is backed up."
+msgstr "Zewnętrzny GCD ma pierwszeństwo; różniące się dane w zdjęciu są archiwizowane."
+
+msgid "Use only the original external sidecar workflow."
+msgstr "Używaj tylko dotychczasowego zewnętrznego GCD."
+
+msgid "Synchronize current JPEG XL"
+msgstr "Synchronizuj aktualny JPEG XL"
+
+msgid "External GCD saved; JPEG XL synchronization failed: {e}"
+msgstr "Zewnętrzny GCD zapisany; synchronizacja JPEG XL nieudana: {e}"
+
+msgid "Choose a GCD synchronization mode first."
+msgstr "Najpierw wybierz tryb synchronizacji GCD."
+
+msgid "Wait for sidecar saves to finish."
+msgstr "Poczekaj na zakończenie zapisywania GCD."
+
+msgid "Open a writable JPEG XL with its edits saved first."
+msgstr "Otwórz JPEG XL z możliwością zapisu i zapisz jego edycję."
+
+msgid "This JPEG XL contains an archival GCD, not an active edit."
+msgstr "Ten JPEG XL zawiera archiwalny GCD, a nie aktywną edycję."
+
+msgid "GCD synchronization checked. The working GCD was retained."
+msgstr "Sprawdzono synchronizację GCD. Zachowano roboczy plik GCD."
+
+msgid "Reopen the photograph to read its synchronized GCD."
+msgstr "Otwórz zdjęcie ponownie, aby odczytać zsynchronizowany GCD."
+
+msgid "GCD synchronization failed: {e}"
+msgstr "Synchronizacja GCD nieudana: {e}"
+
+msgid "GCD mode applies on the next open or save. Synchronize the current JPEG XL to apply now."
+msgstr "Tryb GCD obowiązuje przy następnym otwarciu lub zapisie. Możesz zsynchronizować aktualny JPEG XL teraz."

@@ -171,6 +171,9 @@ export component SettingsSheet inherits Rectangle {
     callback wheel-resizes-changed();
     /// "Beside the raw" or "Hidden folder", as the row spells it.
     in-out property <string> sidecar-placement;
+    in-out property <string> dw-gcd-mode;
+    callback dw-gcd-mode-changed();
+    callback dw-gcd-sync();
     in-out property <bool> xmp-sidecars;
     /// How many frames are open (a folder's, or one file opened on its
     /// own), and how many of them have a sidecar in the place the
@@ -988,6 +991,34 @@ export component SettingsSheet inherits Rectangle {
                                                 root.sidecars-move();
                                             }
                                         }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: Theme.space-1;
+                                    Text { text: @tr("JPEG XL GCD synchronization (experimental)"); color: Theme.text; font-size: Theme.font-sm; wrap: word-wrap; }
+                                    Segmented {
+                                        height: root.segmented-h;
+                                        name: @tr("JPEG XL GCD synchronization");
+                                        options: ["Off", "External", "Embedded"];
+                                        labels: [@tr("Off"), @tr("External GCD"), @tr("Embedded GCD")];
+                                        current <=> root.dw-gcd-mode;
+                                        enabled: root.sidecars-written;
+                                        selected => { root.dw-gcd-mode-changed(); }
+                                    }
+                                    Text {
+                                        text: root.dw-gcd-mode == "Embedded"
+                                            ? @tr("Newest revision wins. The working GCD is kept for compatibility.")
+                                            : root.dw-gcd-mode == "External"
+                                            ? @tr("External GCD wins; different embedded data is backed up.")
+                                            : @tr("Use only the original external sidecar workflow.");
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-secondary;
+                                        wrap: word-wrap;
+                                    }
+                                    PanelButton {
+                                        text: @tr("Synchronize current JPEG XL");
+                                        enabled: root.sidecars-written && root.open-frames > 0 && root.dw-gcd-mode != "Off";
+                                        clicked => { root.dw-gcd-sync(); }
                                     }
                                 }
                                 if root.settings-note != "": Text {

@@ -842,6 +842,11 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
         st.window.write_sidecars = write_sidecars;
         st.window.xmp_sidecars = xmp_sidecars;
         st.window.placement = placement;
+        crate::gcd_storage::set_mode(if batch {
+            "Off"
+        } else {
+            &remembered.shared.dw_gcd_mode
+        });
         st.window.lens_on_new = remembered.shared.lens_on_new;
         st.window.neutral_pictures = remembered.shared.neutral_pictures;
         app.set_block_non_raw_auto(remembered.block_non_raw_auto);
@@ -2701,6 +2706,7 @@ fn merged(
                 last_file,
                 xmp_sidecars,
                 sidecars_in_folder,
+                dw_gcd_mode,
                 jpegs_apart,
                 lens_on_new,
                 neutral_pictures,
@@ -2799,6 +2805,7 @@ fn merged(
     settings.profiles_all_cameras = profiles_all_cameras;
     settings.shared.xmp_sidecars = xmp_sidecars;
     settings.shared.sidecars_in_folder = sidecars_in_folder;
+    settings.shared.dw_gcd_mode = dw_gcd_mode;
     settings.shared.jpegs_apart = jpegs_apart;
     settings.shared.lens_on_new = lens_on_new;
     settings.shared.neutral_pictures = neutral_pictures;
@@ -3077,6 +3084,7 @@ pub(crate) fn remember(app: &App) -> settings::Settings {
             // changes them. The caller fills them in from disk.
             xmp_sidecars: false,
             sidecars_in_folder: false,
+            dw_gcd_mode: "Off".into(),
             jpegs_apart: false,
             // As the Settings sheet's switch is flipped.
             lens_on_new: true,

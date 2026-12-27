@@ -1466,6 +1466,7 @@ mod tests {
                 export_preset: "Web".into(),
                 xmp_sidecars: true,
                 sidecars_in_folder: true,
+                dw_gcd_mode: "Embedded".into(),
                 jpegs_apart: true,
                 lens_on_new: false,
                 neutral_pictures: false,

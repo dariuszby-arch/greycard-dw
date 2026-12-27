@@ -92,3 +92,32 @@ or make the old recipe inappropriate. Explicitly distinguish an editable
 source from an already-rendered export. The `carry` and `convert` commands are the first archival transfer and
 queue seams, not a fully integrated graphical converter or a cross-format
 metadata writer.
+
+## DW10 GCD editor integration (experimental)
+
+Settings → Sidecars → JPEG XL GCD synchronization: Off (default; unchanged
+legacy behavior), External (external is authoritative regardless of revision
+age), Embedded (newest saved revision wins; tied timestamps are decided only
+by proven ancestry, otherwise refused). A button synchronizes the current
+writable JXL and reloads the normal sidecar. Actual file reads prepare a
+marked editable payload; checked saves mirror it. External mode mirrors
+only an existing marked payload, while Embedded may create one in a JXL
+container. The old `.gcd` remains a compatibility working copy for the library,
+checked-save, versions, history, archive/sync, delete and move machinery.
+If absent, a marked payload is extracted as a working copy on open. The
+ordinary setting controls its physical placement. `--no-sidecars` and batch
+runs do not enable live mirroring. RAW and other formats fall back to the
+existing external workflow. A bare JXL in Embedded mode is wrapped as a
+container on the next checked save, with its exact codestream retained and
+verified; no re-encoding. External mode leaves bare JXL unchanged. Converter archives (v1 magic) are not
+editable imports and never silently re-apply a recipe to rendered pixels;
+editor-created editable envelopes (v2 magic) retain the same checked payload
+and are distinguishable from them. Displaced divergent data is backed up
+without overwriting; ordinary descendant saves do not create backup files at
+every step. The image is never re-encoded. A live newer divergent embedded
+revision is not overwritten in Embedded mode; close/reopen or explicitly
+synchronize to load it. Files should have one writer; the checked replacement
+and validation are not a cross-application lock. Copying a large container
+on a checked save incurs disk I/O; the 96 MP responsiveness still needs a
+real Windows/MX test. A self-contained mode without working sidecar, all
+format carriers, and a full graphical batch converter remain later work.
