@@ -8,8 +8,8 @@
 //!
 //! No image is decoded or re-encoded. The private top-level box `gcd ` is
 //! separate from EXIF and XMP so their bytes and camera MakerNotes are
-//! untouched. Only new output files are written; never overwrite or
-//! remove the source image or its sidecar.
+//! untouched. Regular archive operations write new files only. The
+//! explicit offline sync can replace one stale copy after a backup.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -148,6 +148,36 @@ pub fn read_gcd_file(path: &Path) -> io::Result<Vec<u8>> {
     }
     check_json(&bytes)?;
     Ok(bytes)
+}
+
+/// Actual last-save time recorded in the GCD's revision list (UTC Unix
+/// seconds), never the filesystem's copy/rename time. Read only this
+/// field and keep the original GCD bytes, including future fields.
+pub fn saved_at(bytes: &[u8]) -> io::Result<Option<u64>> {
+    check_json(bytes)?;
+    #[derive(serde::Deserialize)]
+    struct Times {
+        #[serde(default)]
+        revisions: Vec<greycard_edit::sync::Revision>,
+    }
+    let t: Times = serde_json::from_slice(bytes)
+        .map_err(|e| invalid(&format!("invalid GCD revisions: {e}")))?;
+    Ok(t.revisions.last().map(|r| r.at).filter(|at| *at != 0))
+}
+
+/// Pick the newest saved data, preserving every original byte. Unknown
+/// or tied save times with different data cannot establish precedence.
+pub fn newest<'a>(a: &'a [u8], b: &'a [u8]) -> io::Result<&'a [u8]> {
+    if a == b {
+        return Ok(a);
+    }
+    match (saved_at(a)?, saved_at(b)?) {
+        (Some(a_time), Some(b_time)) if a_time > b_time => Ok(a),
+        (Some(a_time), Some(b_time)) if b_time > a_time => Ok(b),
+        _ => Err(invalid(
+            "different GCDs with equal or unknown save times; resolve manually",
+        )),
+    }
 }
 
 fn pack(bytes: &[u8]) -> io::Result<Vec<u8>> {
@@ -297,11 +327,29 @@ fn rewrite(
     gcd: Option<&[u8]>,
     max_bytes: Option<u64>,
 ) -> io::Result<()> {
+    let out = stage_rewrite(source, output, gcd, max_bytes, None)?;
+    finish(out, output)
+}
+
+// A sync may replace an existing archive only when the old bytes are
+// exactly the copy it has compared and intends to preserve as backup.
+fn stage_rewrite(
+    source: &Path,
+    output: &Path,
+    gcd: Option<&[u8]>,
+    max_bytes: Option<u64>,
+    replace_expected: Option<&[u8]>,
+) -> io::Result<NamedTempFile> {
     let mut file = File::open(source)?;
     let c = scan(&mut file)?;
     let previous = read_embedded(&mut file, &c)?;
+    if let Some(expected) = replace_expected
+        && previous.as_deref() != Some(expected)
+    {
+        return Err(invalid("embedded GCD changed during sync"));
+    }
     match (gcd, previous.as_deref()) {
-        (Some(wanted), Some(old)) if old != wanted => {
+        (Some(wanted), Some(old)) if old != wanted && replace_expected != Some(old) => {
             return Err(invalid(
                 "different GCD already embedded; extract it before replacing",
             ));
@@ -342,7 +390,112 @@ fn rewrite(
     {
         return Err(invalid("written archive or image boxes differ"));
     }
-    finish(out, output)
+    Ok(out)
+}
+
+/// The selected storage policy determines which copy is authoritative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncPolicy {
+    /// Embedded mode: accept a newer external revision, otherwise use the
+    /// newest embedded revision. Unknown/coincident times are conflicts.
+    Newest,
+    /// Legacy external mode: the external file is authoritative even when
+    /// older. Never discard the differing embedded data without a backup.
+    ExternalPrimary,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncResult {
+    AlreadyEqual,
+    EmbeddedUpdated,
+    ExternalUpdated,
+}
+
+fn file_hash(path: &Path) -> io::Result<blake3::Hash> {
+    let mut hash = HashWriter(blake3::Hasher::new());
+    io::copy(&mut File::open(path)?, &mut hash)?;
+    Ok(hash.0.finalize())
+}
+
+fn ordinary_file(path: &Path) -> io::Result<std::fs::Metadata> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(invalid("sync requires regular files, not symbolic links"));
+    }
+    Ok(meta)
+}
+
+/// Synchronize an existing image/sidecar pair, offline (editor and
+/// other writers closed), using the selected storage policy. Only the
+/// non-authoritative copy is replaced. Its exact bytes are first saved
+/// to an explicitly named, new backup file.
+/// No new revision or timestamp is made by copying. Fail closed on
+/// ambiguous times, malformed archives, or observed concurrent changes.
+/// Not a cross-process locking protocol; do not call from a live editor.
+pub fn synchronize(
+    image: &Path,
+    external: &Path,
+    backup: &Path,
+    policy: SyncPolicy,
+) -> io::Result<SyncResult> {
+    let image_meta = ordinary_file(image)?;
+    let external_meta = ordinary_file(external)?;
+    let image_before = file_hash(image)?;
+    let inside = read(image)?.ok_or_else(|| invalid("no embedded GCD to synchronize"))?;
+    let outside = read_gcd_file(external)?;
+    if inside == outside {
+        return Ok(SyncResult::AlreadyEqual);
+    }
+    let winner = match policy {
+        SyncPolicy::Newest => newest(&inside, &outside)?,
+        SyncPolicy::ExternalPrimary => outside.as_slice(),
+    };
+    let (mut staged, destination, old, mode, result) = if winner == outside {
+        (
+            stage_rewrite(image, image, Some(&outside), None, Some(&inside))?,
+            image,
+            inside.as_slice(),
+            image_meta.permissions(),
+            SyncResult::EmbeddedUpdated,
+        )
+    } else {
+        let mut out = output_file(external)?;
+        out.write_all(&inside)?;
+        out.flush()?;
+        if read_gcd_file(out.path())? != inside {
+            return Err(invalid("staged external GCD differs"));
+        }
+        (
+            out,
+            external,
+            outside.as_slice(),
+            external_meta.permissions(),
+            SyncResult::ExternalUpdated,
+        )
+    };
+    staged.flush()?;
+    staged.as_file().set_permissions(mode)?;
+    staged.as_file().sync_all()?;
+    // Backup before the replacement; no overwriting any old backup.
+    let mut saved = output_file(backup)?;
+    saved.write_all(old)?;
+    finish(saved, backup)?;
+    if read_gcd_file(backup)? != old {
+        return Err(invalid("backup GCD differs"));
+    }
+    // Re-read both originals immediately before publishing. There is
+    // only one replacement, so a failed rename cannot half-update a pair.
+    ordinary_file(image)?;
+    ordinary_file(external)?;
+    if file_hash(image)? != image_before || read_gcd_file(external)? != outside {
+        return Err(invalid("image or GCD changed during sync; backup retained"));
+    }
+    staged.persist(destination).map_err(|e| e.error)?;
+    let verified = read(image)?.ok_or_else(|| invalid("archive missing after sync"))?;
+    if verified != winner || read_gcd_file(external)? != winner {
+        return Err(invalid("sync verification failed; backup retained"));
+    }
+    Ok(result)
 }
 
 /// Extract the verified GCD to a new file, byte for byte.
@@ -374,6 +527,119 @@ mod tests {
         // box appended to it.
         img.extend_from_slice(b"\0\0\0\0jxlc\xff\x0aimage data");
         img
+    }
+
+    fn dated_gcd(at: u64, exposure: f32) -> Vec<u8> {
+        let mut gcd =
+            greycard_edit::Sidecar::starting_at(&greycard_edit::Edit::for_picture_neutral());
+        let mut edit = gcd.current().clone();
+        edit.light.exposure = exposure;
+        gcd.record(edit);
+        gcd.advance(&greycard_edit::sync::Stamp {
+            at,
+            host: "test".into(),
+        });
+        gcd.to_json().into_bytes()
+    }
+
+    #[test]
+    fn newest_revision_time_not_file_time_or_copy_order() {
+        let earlier = dated_gcd(1000, 1.0);
+        let later = dated_gcd(2000, 2.0);
+        assert_eq!(saved_at(&earlier).unwrap(), Some(1000));
+        assert_eq!(newest(&earlier, &later).unwrap(), later);
+        assert_eq!(newest(&later, &earlier).unwrap(), later);
+        assert!(newest(&earlier, &dated_gcd(1000, 3.0)).is_err());
+        assert!(newest(&earlier, b"{}").is_err());
+        assert_eq!(newest(b"{}", b"{}").unwrap(), b"{}");
+    }
+
+    #[test]
+    fn sync_both_directions_backup_and_no_new_revision() {
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("source.jxl");
+        let archive = d.path().join("archive.jxl");
+        let sidecar = d.path().join("archive.jxl.gcd");
+        let backup = d.path().join("old1.gcd");
+        let old = dated_gcd(1000, 1.0);
+        let new = dated_gcd(2000, 2.0);
+        let newest_copy = dated_gcd(3000, 3.0);
+        fs::write(&source, image()).unwrap();
+        embed(&source, &archive, &old).unwrap();
+        fs::write(&sidecar, &new).unwrap();
+        assert_eq!(
+            synchronize(&archive, &sidecar, &backup, SyncPolicy::Newest).unwrap(),
+            SyncResult::EmbeddedUpdated
+        );
+        assert_eq!(fs::read(&backup).unwrap(), old);
+        assert_eq!(read(&archive).unwrap().unwrap(), new);
+        let stripped = d.path().join("stripped.jxl");
+        remove(&archive, &stripped).unwrap();
+        assert_eq!(fs::read(&stripped).unwrap(), image());
+        // Make an embedded-newer pair without altering that revision.
+        let latest_archive = d.path().join("latest.jxl");
+        embed(&source, &latest_archive, &newest_copy).unwrap();
+        let before = fs::read(&latest_archive).unwrap();
+        // Existing backup blocks overwrite of the stale GCD.
+        assert!(synchronize(&latest_archive, &sidecar, &backup, SyncPolicy::Newest).is_err());
+        assert_eq!(fs::read(&sidecar).unwrap(), new);
+        let backup2 = d.path().join("old2.gcd");
+        assert_eq!(
+            synchronize(&latest_archive, &sidecar, &backup2, SyncPolicy::Newest).unwrap(),
+            SyncResult::ExternalUpdated
+        );
+        assert_eq!(fs::read(&backup2).unwrap(), new);
+        assert_eq!(fs::read(&sidecar).unwrap(), newest_copy);
+        assert_eq!(fs::read(&latest_archive).unwrap(), before);
+        let unused = d.path().join("unused.gcd");
+        assert_eq!(
+            synchronize(&latest_archive, &sidecar, &unused, SyncPolicy::Newest).unwrap(),
+            SyncResult::AlreadyEqual
+        );
+        assert!(!unused.exists());
+    }
+
+    #[test]
+    fn external_mode_wins_even_if_older_but_newer_embedded_is_backed_up() {
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("source.jxl");
+        let archive = d.path().join("archive.jxl");
+        let sidecar = d.path().join("archive.jxl.gcd");
+        let backup = d.path().join("newer.gcd");
+        let old = dated_gcd(1000, 1.0);
+        let new = dated_gcd(2000, 2.0);
+        fs::write(&source, image()).unwrap();
+        embed(&source, &archive, &new).unwrap();
+        fs::write(&sidecar, &old).unwrap();
+        assert_eq!(
+            synchronize(&archive, &sidecar, &backup, SyncPolicy::ExternalPrimary).unwrap(),
+            SyncResult::EmbeddedUpdated
+        );
+        assert_eq!(fs::read(&backup).unwrap(), new);
+        assert_eq!(read(&archive).unwrap().unwrap(), old);
+        assert_eq!(fs::read(&sidecar).unwrap(), old);
+        let stripped = d.path().join("stripped.jxl");
+        remove(&archive, &stripped).unwrap();
+        assert_eq!(fs::read(&stripped).unwrap(), image());
+    }
+
+    #[test]
+    fn ambiguous_sync_leaves_both_originals_unchanged() {
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("source.jxl");
+        let archive = d.path().join("archive.jxl");
+        let sidecar = d.path().join("archive.jxl.gcd");
+        let backup = d.path().join("unused.gcd");
+        fs::write(&source, image()).unwrap();
+        embed(&source, &archive, &dated_gcd(1000, 1.0)).unwrap();
+        let before = fs::read(&archive).unwrap();
+        for conflicting in [dated_gcd(1000, 2.0), b"{}".to_vec()] {
+            fs::write(&sidecar, &conflicting).unwrap();
+            assert!(synchronize(&archive, &sidecar, &backup, SyncPolicy::Newest).is_err());
+            assert_eq!(fs::read(&archive).unwrap(), before);
+            assert_eq!(fs::read(&sidecar).unwrap(), conflicting);
+            assert!(!backup.exists());
+        }
     }
 
     #[test]

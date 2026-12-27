@@ -59,6 +59,17 @@ pub(crate) enum Action {
     Extract { image: PathBuf, output: PathBuf },
     /// Write a new JXL copy without its archived GCD
     Remove { image: PathBuf, output: PathBuf },
+    /// Synchronize a JXL and its existing external GCD by last saved
+    /// revision time. Close the editor and other writers first.
+    Sync {
+        image: PathBuf,
+        /// New backup file for the replaced GCD (never overwritten)
+        #[arg(long)]
+        backup: PathBuf,
+        /// Legacy external mode: prefer external even if embedded is newer
+        #[arg(long)]
+        external_primary: bool,
+    },
     /// Verify the embedded GCD and report its uncompressed size
     Verify { image: PathBuf },
 }
@@ -75,7 +86,7 @@ fn source_gcd(image: &Path, explicit: Option<PathBuf>) -> Result<Option<Vec<u8>>
         Err(e) => Err(e),
     };
     let mut found = match (read(&beside)?, read(&hidden)?) {
-        (Some(a), Some(b)) if a != b => bail!("two different GCD copies; specify --gcd explicitly"),
+        (Some(a), Some(b)) => Some(archive::newest(&a, &b)?.to_vec()),
         (Some(a), _) | (_, Some(a)) => Some(a),
         _ => None,
     };
@@ -91,10 +102,10 @@ fn source_gcd(image: &Path, explicit: Option<PathBuf>) -> Result<Option<Vec<u8>>
         if signature != [0xff, 0x0a]
             && let Some(embedded) = archive::read(image)?
         {
-            if found.as_ref().is_some_and(|v| v != &embedded) {
-                bail!("external and embedded GCD differ; extract and specify --gcd explicitly");
-            }
-            found = Some(embedded);
+            found = Some(match found {
+                Some(external) => archive::newest(&external, &embedded)?.to_vec(),
+                None => embedded,
+            });
         }
     }
     Ok(found)
@@ -285,9 +296,37 @@ pub(crate) fn run(action: Action) -> Result<()> {
             archive::remove(&image, &output)?;
             println!("Wrote {}", output.display());
         }
+        Action::Sync {
+            image,
+            backup,
+            external_primary,
+        } => {
+            let beside = Sidecar::path_in(&image, Placement::Beside);
+            let hidden = Sidecar::path_in(&image, Placement::Folder);
+            let path = match (beside.try_exists()?, hidden.try_exists()?) {
+                (true, false) => beside,
+                (false, true) => hidden,
+                (false, false) => bail!("no external GCD; extract the archive first"),
+                (true, true) => bail!("two external GCD locations; resolve before offline sync"),
+            };
+            let policy = if external_primary {
+                archive::SyncPolicy::ExternalPrimary
+            } else {
+                archive::SyncPolicy::Newest
+            };
+            let result = archive::synchronize(&image, &path, &backup, policy)?;
+            println!("GCD sync: {result:?}");
+            if result != archive::SyncResult::AlreadyEqual {
+                println!("Replaced GCD backed up to {}", backup.display());
+            }
+        }
         Action::Verify { image } => {
             let bytes = archive::read(&image)?.context("no embedded GCD")?;
             println!("Verified {} GCD bytes", bytes.len());
+            match archive::saved_at(&bytes) {
+                Ok(Some(at)) => println!("Last edit saved at Unix UTC seconds: {at}"),
+                _ => println!("Last edit save time unavailable"),
+            }
         }
     }
     Ok(())

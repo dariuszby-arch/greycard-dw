@@ -20,14 +20,27 @@ decode or re-encode is needed. A bare codestream is refused for writing; JPEG
 XL containers are supported first. Other tools may discard an unknown box.
 
 All writes are to a new temporary file and verified before non-overwriting
-publication. Source images and sidecars are left alone. No automatic deletion,
-auto-application, or modification of the existing storage policy.
+publication for ordinary archive commands. The separate offline sync command
+can replace one older copy after saving a verified, non-overwriting backup.
+No automatic deletion, auto-application, or modification of the existing
+editor storage policy.
 
 ## Trial command line
 
 - `greycard gcd embed picture.jxl archived.jxl` (finds the sidecar beside the
-  file or under .greycard; two different copies are refused)
-- `greycard gcd verify archived.jxl`
+  file or under .greycard; different dated copies are selected by save time)
+- `greycard gcd verify archived.jxl` (also reports last revision time)
+- `greycard gcd sync picture.jxl --backup older.gcd` synchronizes an existing
+  image/sidecar pair. Close the editor and any other writers first. The latest
+  GCD revision's UTC Unix seconds take precedence, never the file's mtime.
+  Identical bytes are a no-op; equal or missing timestamps with different
+  bytes are refused rather than guessed. With `--external-primary` (legacy
+  external mode), the external GCD is always authoritative, even if older;
+  the newer embedded data is backed up before replacement. The non-authoritative
+  data is backed up exactly, only its location is replaced, and both copies
+  are verified. No new revision is made merely by copying. Two external locations require manual resolution.
+  This is offline only; live editor integration needs coordination with
+  checked-save, library index, caching and concurrent writers.
 - `greycard gcd extract archived.jxl recovered.gcd`
 - `greycard gcd remove archived.jxl stripped.jxl`
 - `greycard gcd carry source.tif converted.jxl archived.jxl` (transfer the
