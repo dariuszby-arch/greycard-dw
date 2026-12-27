@@ -5,6 +5,7 @@
 //! [`Stores`]. The edit itself, its sidecar, and its migrations are
 //! `greycard-edit`'s; this crate reads files into them.
 
+pub mod embedded_gcd;
 pub mod key;
 pub mod lightroom;
 pub mod looks;

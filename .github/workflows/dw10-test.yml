@@ -1,12 +1,12 @@
-name: Greycard DW10 test packages
+name: Greycard DW10 GCD experimental packages
 
 'on':
   push:
     branches:
-      - dw10-rust-jxl
+      - dw10-gcd-experimental
 
 concurrency:
-  group: greycard-dw10-test
+  group: greycard-dw10-gcd-test-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -36,6 +36,8 @@ jobs:
         cargo test --locked --release -p greycard-render export::jxl:: -- --test-threads=1
         cargo test --locked --release -p greycard-render a_grey_file_is_one_channel_under_its_profile -- --test-threads=1
         cargo test --locked --release -p greycard-cli dw9_ -- --test-threads=1
+        cargo test --locked --release -p greycard-edit-io -- --test-threads=1
+        cargo test --locked --release -p greycard-cli gcd:: -- --test-threads=1
     - name: DW10 96 MP JPEG XL regression
       shell: bash
       run: |
@@ -82,7 +84,7 @@ jobs:
         echo "path=$stage.zip" >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: Greycard-DW-Windows-${{ steps.package.outputs.version }}
+        name: Greycard-DW10-GCD-Windows-${{ steps.package.outputs.version }}
         path: ${{ steps.package.outputs.path }}
         if-no-files-found: error
         retention-days: 90
@@ -105,6 +107,8 @@ jobs:
         cargo test --locked --release -p greycard-render export::jxl:: -- --test-threads=1
         cargo test --locked --release -p greycard-render a_grey_file_is_one_channel_under_its_profile -- --test-threads=1
         cargo test --locked --release -p greycard-cli dw9_ -- --test-threads=1
+        cargo test --locked --release -p greycard-edit-io -- --test-threads=1
+        cargo test --locked --release -p greycard-cli gcd:: -- --test-threads=1
     - name: DW10 96 MP JPEG XL regression
       shell: bash
       run: |
@@ -152,7 +156,7 @@ jobs:
         echo "path=$stage.AppImage" >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: Greycard-DW-MX-${{ steps.package.outputs.version }}
+        name: Greycard-DW10-GCD-MX-${{ steps.package.outputs.version }}
         path: ${{ steps.package.outputs.path }}
         if-no-files-found: error
         retention-days: 90

@@ -21,6 +21,11 @@ roxmltree.workspace = true
 dirs.workspace = true
 # The develop key's hash of the files an edit names.
 blake3.workspace = true
+# Bounded, reversible embedded GCD archives.
+flate2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
 # The kelvin and Duv of a chromaticity, for a RawTherapee profile's
 # white. Already in the tree through greycard-core.
 rawcolor.workspace = true

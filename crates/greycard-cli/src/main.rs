@@ -12,6 +12,7 @@ use greycard_core::stack::Reference;
 mod common;
 mod develop;
 mod export;
+mod gcd;
 mod info;
 mod lenses;
 mod library;
@@ -212,6 +213,11 @@ enum Command {
     },
     /// Develop a RAW: linear DNG for other editors, or linear Rec.2020 here
     Develop(develop::DevelopArgs),
+    /// Archive or recover a full GCD in a JPEG XL container (experimental)
+    Gcd {
+        #[command(subcommand)]
+        action: gcd::Action,
+    },
     /// Export frames as the editor does, each under its own edit, with
     /// the editor's export sheet and presets. Exits 0 when every frame
     /// was written as its edit asks; 2 when some went without
@@ -260,6 +266,7 @@ fn run() -> Result<u8> {
     }));
     let ran = match cli.command {
         // The two with an exit code of their own.
+        Command::Gcd { action } => gcd::run(action),
         Command::Export(args) => return export::export(args),
         Command::Merge { kind } => return merge::run(kind),
         Command::Library { db, action } => library::library(db, action),
